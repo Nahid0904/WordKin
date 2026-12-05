@@ -1,0 +1,180 @@
+"""Detect which syllable of a spoken word carries primary stress.
+
+Signal-processing pipeline (numpy only):
+  1. read WAV -> mono float samples
+  2. energy envelope (dB), trim silence
+  3. split into the expected number of syllables at energy valleys
+     (falls back to equal parts, with a warning, if the peaks are unclear)
+  4. per syllable: peak energy, mean pitch (autocorrelation), duration
+  5. z-score each cue across syllables, add them, pick the maximum
+
+This is a PILOT-grade detector. It is validated here only on synthetic signals.
+Before using it for research, check it against human-labelled recordings.
+"""
+from __future__ import annotations
+
+import io
+import wave
+from dataclasses import dataclass, field
+from typing import List, Optional, Tuple
+
+import numpy as np
+
+MAX_SECONDS = 6.0
+
+
+@dataclass
+class StressResult:
+    position: Optional[int]                 # 1-based; None if no decision
+    scores: List[float] = field(default_factory=list)
+    syllables: List[dict] = field(default_factory=list)
+    confidence: float = 0.0                 # margin between best and second-best score
+    warnings: List[str] = field(default_factory=list)
+
+
+def read_wav_bytes(data: bytes) -> Tuple[np.ndarray, int]:
+    """PCM WAV bytes -> (mono float32 in [-1, 1], sample rate)."""
+    try:
+        with wave.open(io.BytesIO(data), "rb") as w:
+            sr, ch, width, n = w.getframerate(), w.getnchannels(), w.getsampwidth(), w.getnframes()
+            raw = w.readframes(n)
+    except (wave.Error, EOFError) as e:
+        raise ValueError(f"Could not read this as a PCM WAV file ({e}). "
+                         "Record or export 16-bit PCM WAV.") from e
+    if width == 2:
+        x = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+    elif width == 1:
+        x = (np.frombuffer(raw, dtype="u1").astype(np.float32) - 128.0) / 128.0
+    elif width == 4:
+        x = np.frombuffer(raw, dtype="<i4").astype(np.float32) / 2147483648.0
+    else:
+        raise ValueError(f"{8 * width}-bit WAV is not supported. Use 16-bit PCM.")
+    if ch > 1:
+        x = x[: len(x) // ch * ch].reshape(-1, ch).mean(axis=1)
+    if sr < 8000:
+        raise ValueError(f"Sample rate {sr} Hz is too low. Use at least 16000 Hz.")
+    return x, sr
+
+
+def _frames(x: np.ndarray, size: int, hop: int) -> np.ndarray:
+    if len(x) < size:
+        x = np.pad(x, (0, size - len(x)))
+    n = 1 + (len(x) - size) // hop
+    idx = np.arange(size)[None, :] + hop * np.arange(n)[:, None]
+    return x[idx]
+
+
+def _pitch(frame: np.ndarray, sr: int, fmin: float = 70.0, fmax: float = 400.0) -> Optional[float]:
+    f = frame - frame.mean()
+    if np.sqrt(np.mean(f ** 2)) < 1e-4:
+        return None
+    ac = np.correlate(f, f, mode="full")[len(f) - 1:]
+    if ac[0] <= 0:
+        return None
+    ac = ac / ac[0]
+    lo, hi = int(sr / fmax), min(int(sr / fmin), len(ac) - 1)
+    if hi <= lo + 1:
+        return None
+    lag = lo + int(np.argmax(ac[lo:hi]))
+    return float(sr / lag) if ac[lag] > 0.3 else None
+
+
+def _smooth(v: np.ndarray, n: int) -> np.ndarray:
+    if n <= 1:
+        return v
+    return np.convolve(v, np.ones(n) / n, mode="same")
+
+
+def detect_stress(x: np.ndarray, sr: int, n_syllables: int) -> StressResult:
+    res = StressResult(position=None)
+    if n_syllables < 2:
+        res.warnings.append("Stress needs a word of at least 2 syllables.")
+        return res
+    x = np.asarray(x, dtype=np.float64)
+    if x.size == 0 or not np.isfinite(x).all():
+        res.warnings.append("Empty or invalid audio.")
+        return res
+    if x.size / sr > MAX_SECONDS:
+        res.warnings.append(f"Recording is longer than {MAX_SECONDS:.0f} s; say one word only.")
+        return res
+    if np.max(np.abs(x)) < 0.01:
+        res.warnings.append("Recording is almost silent. Move closer to the microphone.")
+        return res
+    if np.mean(np.abs(x) > 0.98) > 0.01:
+        res.warnings.append("Recording is clipped (too loud). Pitch and energy cues may be unreliable.")
+
+    size, hop = int(0.040 * sr), int(0.010 * sr)
+    fr = _frames(x, size, hop)
+    rms = np.sqrt(np.mean(fr ** 2, axis=1)) + 1e-9
+    db = 20 * np.log10(rms)
+    env = _smooth(db, 5)
+    active = np.where(env > env.max() - 30.0)[0]
+    if active.size < n_syllables * 4:
+        res.warnings.append("Speech is too short to split into syllables.")
+        return res
+    a, b = int(active[0]), int(active[-1]) + 1
+    seg = env[a:b]
+
+    # peaks = candidate syllable nuclei
+    minsep = max(3, int(0.08 / 0.010))
+    cand = [i for i in range(1, len(seg) - 1) if seg[i] >= seg[i - 1] and seg[i] > seg[i + 1]]
+    peaks: List[int] = []
+    for i in sorted(cand, key=lambda j: -seg[j]):
+        if all(abs(i - p) >= minsep for p in peaks):
+            peaks.append(i)
+    peaks = sorted(peaks)
+
+    def prominence(i):
+        left = seg[: i + 1][::-1]
+        right = seg[i:]
+        lmin = left[: next((k for k, v in enumerate(left) if v > seg[i] + 1e-9), len(left))].min()
+        rmin = right[: next((k for k, v in enumerate(right) if v > seg[i] + 1e-9), len(right))].min()
+        return seg[i] - max(lmin, rmin)
+
+    good = [p for p in peaks if prominence(p) >= 3.0]
+    if len(good) > n_syllables:
+        good = sorted(sorted(good, key=lambda j: -prominence(j))[:n_syllables])
+    if len(good) == n_syllables:
+        cuts = [0] + [int(g1 + np.argmin(seg[g1:g2 + 1])) for g1, g2 in zip(good[:-1], good[1:])] + [len(seg)]
+    else:
+        res.warnings.append(f"Found {len(good)} energy peaks but expected {n_syllables}; "
+                            "syllable boundaries are approximate.")
+        cuts = [int(round(i * len(seg) / n_syllables)) for i in range(n_syllables + 1)]
+
+    rows = []
+    for s in range(n_syllables):
+        lo, hi = a + cuts[s], a + max(cuts[s + 1], cuts[s] + 1)
+        energy = float(db[lo:hi].max())
+        dur = (hi - lo) * 0.010
+        f0s = []
+        for j in range(lo, hi):
+            if db[j] > db[lo:hi].max() - 12.0:
+                p = _pitch(fr[j], sr)
+                if p:
+                    f0s.append(p)
+        rows.append({"syllable": s + 1, "energy_db": energy, "duration_s": dur,
+                     "f0_hz": float(np.median(f0s)) if len(f0s) >= 2 else None})
+
+    def z(vals, floor):
+        """z-score with a minimum spread, so tiny differences are not blown up."""
+        v = np.array(vals, dtype=float)
+        return (v - v.mean()) / max(v.std(), floor)
+
+    # floors = smallest differences worth treating as real cues
+    zs = z([r["energy_db"] for r in rows], 2.0) + z([r["duration_s"] for r in rows], 0.03)
+    f0 = [r["f0_hz"] for r in rows]
+    if sum(v is not None for v in f0) >= max(2, n_syllables - 1):
+        mean_f0 = np.mean([w for w in f0 if w is not None])
+        semis = [12 * np.log2((v if v is not None else mean_f0) / 100.0) for v in f0]
+        zs = zs + z(semis, 1.5)
+    else:
+        res.warnings.append("Pitch could not be tracked reliably; using energy and duration only.")
+    order = np.argsort(-zs)
+    res.position = int(order[0]) + 1
+    res.scores = [float(v) for v in zs]
+    res.syllables = rows
+    res.confidence = float(zs[order[0]] - zs[order[1]])
+    if res.confidence < 0.5:
+        res.warnings.append("Low confidence: the two strongest syllables are close. "
+                            "Repeat the recording or check by ear.")
+    return res
