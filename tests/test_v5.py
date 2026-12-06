@@ -1,0 +1,70 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from vbx import celex, discovery, families, lexicon, morphynet, online, pronounce  # noqa: E402
+
+
+class TestMorphyNetAndCelex(unittest.TestCase):
+    def test_morphynet_bases_and_relatives(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "morphy.tsv"
+            p.write_text(
+                "remedy\tremedial\tN\tJ\tal\tsuffix\n"
+                "remedy\tremediable\tN\tJ\table\tsuffix\n"
+                "remedial\tremediation\tJ\tN\tation\tsuffix\n",
+                encoding="utf-8",
+            )
+            m = morphynet.MorphyNet(p)
+            self.assertEqual(m.bases_of("remedial", "al"), ["remedy"])
+            self.assertIn("remediable", m.relatives("remedial"))
+            lex = lexicon.sample_lexicon()
+            self.assertEqual(discovery.choose_base("remedial", "al", lex, morphy=m), ("remedy", "morphynet"))
+            fam = families.build_family("remedial", lex, morphy=m)
+            self.assertEqual(fam.provenance.get("remedy"), "morphynet")
+
+    def test_celex_optional_parser(self):
+        with tempfile.TemporaryDirectory() as d:
+            dp = Path(d)
+            (dp / "epw.cd").write_text("1\\remedy\\1\\'re-m@-di\\1\\['re][m@][di]\n", encoding="utf-8")
+            (dp / "eml.cd").write_text("1\\remedial\\1\\1\\1\\1\\1\\1\\1\\1\\remedy+al\n", encoding="utf-8")
+            cx = celex.CelexIndex.open_if_exists(dp)
+            self.assertIsNotNone(cx)
+            self.assertEqual(cx.pron_digits("remedy"), [1, 0, 0])
+            self.assertIn("remedy", cx.bases_of("remedial"))
+
+
+class TestOOVAndSilentOffline(unittest.TestCase):
+    def test_oov_pronunciation_and_prefix_relatives(self):
+        lex = lexicon.sample_lexicon()
+        pr = pronounce.Pronouncer(lex, wikt=None, use_g2p=True, use_online=False)
+        p_inv = pr.get("remedify")
+        self.assertIsNotNone(p_inv)
+        self.assertIn(1, p_inv.digits)
+        p_rule = pr._rule_predict("unremediable")
+        self.assertIsNotNone(p_rule)
+        self.assertEqual(len(p_rule.digits), 6)
+        self.assertIsNone(pr._rule_predict("zzzzqq"))  # no vowels -> None
+
+        fam = families.build_family("unremedy", lex, known=pr.has)
+        self.assertIn("remedial", fam.relatives)
+
+    def test_online_fails_silently_without_raising(self):
+        online._OFFLINE_UNTIL = 0.0
+        online._cached_lookup.cache_clear()
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("offline")):
+            self.assertIsNone(online.lookup_online("testwordxyz"))
+            self.assertGreater(online._OFFLINE_UNTIL, 0.0)
+        # While circuit breaker active, returns None immediately without calling urlopen
+        with mock.patch("urllib.request.urlopen", side_effect=AssertionError("should not be called")):
+            self.assertIsNone(online.lookup_online("anotherword"))
+        online._OFFLINE_UNTIL = 0.0
+        online._cached_lookup.cache_clear()
+
+
+if __name__ == "__main__":
+    unittest.main()

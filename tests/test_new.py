@@ -110,7 +110,7 @@ class TestCompare(unittest.TestCase):
     def test_too_few_cases_is_safe(self):
         cv = compare.cross_validate(_synthetic_cases(3), "stress_from_left", "voting")
         self.assertTrue(math.isnan(cv["cv_accuracy"]))
-        self.assertEqual(len(compare.compare_all([], "stress_from_left")), 4)
+        self.assertEqual(len(compare.compare_all([], "stress_from_left")["rows"]), 4)
 
     def test_aggregate_influence(self):
         agg = pivot.aggregate_influence(_synthetic_cases(20), "stress_from_left", Params(1.0, 1.2, 0.0))

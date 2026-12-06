@@ -29,7 +29,7 @@ Mac/Linux:
 
 ## Get the data
 
-    python scripts/download_data.py                 # CMU Pronouncing Dictionary (small)
+    python scripts/download_data.py                 # CMU Pronouncing Dictionary + MorphyNet (small)
     python scripts/download_data.py --wiktionary    # Wiktionary/Kaikki English (several GB)
     python scripts/build_wikt_index.py              # one-time, builds data/wikt_en.sqlite
 
@@ -37,6 +37,22 @@ If a download fails, fetch the file by hand (CMU: github.com/cmusphinx/cmudict, 
 Wiktionary: kaikki.org, English JSONL) and save it in `data/` under the names in `vbx/config.py`.
 The `cmudict` pip package also works as a fallback for pronunciations.
 Without any data the app runs on a 22-word SAMPLE, for testing only.
+
+## After updating from an older copy
+
+Run `python scripts/build_wikt_index.py` once more. The new index keeps every meaning of a word
+(the old one kept only the first). The app still works with the old index.
+
+## Light and dark mode
+
+Open the menu at the top right of the page, then Settings, then choose Light, Dark or Use system setting.
+The custom styles adapt to both.
+
+## Any word, any ending
+
+- Look up a word: any word in Wiktionary or the pronunciation dictionary, with spelling suggestions.
+- Word family: type any starting word and any ending (real or invented).
+- Find patterns: WordKin suggests the most common endings in the dictionary, or type your own.
 
 ## Run
 
@@ -50,18 +66,24 @@ Change the design tokens at the top of `ui.py` to restyle everything.
     python -m unittest discover -s tests
     python tests/smoke_app.py       # runs the app against a fake Streamlit (no browser)
 
-## How accuracy is handled (and its limits)
+## How the evaluation works (and what it does not prove)
 
-- Settings are fitted by a pattern search on log-likelihood, not a coarse grid.
-- Tab 3 reports **cross-validated** accuracy and log-likelihood (settings fitted on other folds only),
-  95% bootstrap intervals, and a "copy the base" baseline. With few cases the intervals are wide: believe them.
-- Words with several pronunciations that disagree on the feature are excluded by default.
-- Word frequency can weight the votes (`pip install wordfreq`).
-- The model cannot be "error-free". Accuracy depends on real data, correct relatives and
-  the group's actual constraints. The code checks inputs and tests its own maths, but cannot supply linguistics.
-- The audio detector is tested only on synthetic signals. Validate it against human-labelled
-  recordings before using it for research. CMU is American English; speakers of other varieties
-  may stress differently.
+- **Full candidate space.** Every theory may choose any syllable of the new word, so none is handicapped
+  by seeing only the positions its relatives happen to show.
+- **Family-disjoint testing.** Words sharing a root are never split between fitting and scoring, and the
+  margins of error resample whole families, so related words are not counted as independent evidence.
+- **Paired comparison.** Theories are compared on the same held-out words (mean per-word difference with a
+  family-bootstrap 95% range). Read "clear difference" from that table, not from overlapping accuracy bars.
+- **Baselines.** "Copy the base" is always reported.
+- **Evidence labels.** Each base and relative is marked as backed by Wiktionary or only a spelling guess,
+  and a researcher can accept or reject relatives (saved to data/verified_relations.csv).
+- **Pronunciation sources.** Every pronunciation says where it came from. The experiments use the main
+  dictionary only, so results never mix sources.
+
+None of this makes the model a validated phonological analysis. The weights and the markedness rule are
+still placeholders for the group's own constraints; relatives are only as good as their evidence; and there
+is no independent, hand-annotated test set yet. Treat outputs as exploratory until a linguist has verified
+the families and the constraints.
 
 ## What is and is not trustworthy
 
@@ -70,7 +92,7 @@ Change the design tokens at the top of `ui.py` to restyle everything.
 - Relatives are guessed from spelling unless Wiktionary lists them. Every case needs a linguist's review.
 - Model comparison fits settings on the same data it scores. It is a demo, not a test.
 - Wiktionary etymologies can be incomplete or disputed. Wiktionary text is CC BY-SA: credit it.
-- Online lookup (off by default) uses api.dictionaryapi.dev, which is not Oxford or Google data.
+- MorphyNet derivational data is CC BY-SA 4.0 (Batsuren et al.).
 
 ## Adding a new pattern, property or constraint
 

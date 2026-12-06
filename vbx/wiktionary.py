@@ -5,6 +5,7 @@ scripts/build_wikt_index.py once. Wiktionary text is CC BY-SA: credit it.
 """
 from __future__ import annotations
 
+import gzip
 import json
 import sqlite3
 from pathlib import Path
@@ -44,6 +45,47 @@ def _words(items) -> List[str]:
     return out
 
 
+def _sense_details(senses, limit: int = 8) -> List[dict]:
+    """Meanings with usage tags, an example sentence, synonyms and the word they are a form of."""
+    out: List[dict] = []
+    for sn in senses or []:
+        if not isinstance(sn, dict):
+            continue
+        g = [x for x in (sn.get("glosses") or []) if isinstance(x, str) and x.strip()]
+        if not g:
+            continue
+        text = g[0] if len(g) == 1 else f"{g[0]}: {g[-1]}"
+        tags = [t for t in (sn.get("tags") or []) if isinstance(t, str) and t != "form-of"][:2]
+        form_of = None
+        for key in ("form_of", "alt_of"):
+            fo = sn.get(key)
+            if isinstance(fo, list) and fo and isinstance(fo[0], dict) and fo[0].get("word"):
+                form_of = fo[0]["word"]
+                break
+        ex = next((e["text"].strip()[:200] for e in (sn.get("examples") or [])
+                   if isinstance(e, dict) and isinstance(e.get("text"), str) and e["text"].strip()), None)
+        syn = [x["word"] for x in (sn.get("synonyms") or []) if isinstance(x, dict) and x.get("word")][:5]
+        out.append({"gloss": text[:300], "tags": tags, "form_of": form_of, "example": ex, "synonyms": syn})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _meanings(senses, limit: int = 8) -> List[str]:
+    """Plain-text meanings, with usage tags such as (archaic)."""
+    return [(f"({', '.join(d['tags'])}) " if d["tags"] else "") + d["gloss"] for d in _sense_details(senses, limit)]
+
+
+def _ipa_list(sounds, limit: int = 6) -> List[dict]:
+    out = []
+    for sd in sounds or []:
+        if isinstance(sd, dict) and isinstance(sd.get("ipa"), str) and sd["ipa"].strip():
+            out.append({"ipa": sd["ipa"].strip(), "tags": [t for t in (sd.get("tags") or []) if isinstance(t, str)]})
+            if len(out) >= limit:
+                break
+    return out
+
+
 def build_index(jsonl_path: Path, db_path: Path, lang_code: str = "en",
                 progress: Optional[Callable[[int], None]] = None) -> Dict[str, int]:
     """Stream the JSONL file into SQLite. Malformed lines are counted and skipped."""
@@ -55,39 +97,38 @@ def build_index(jsonl_path: Path, db_path: Path, lang_code: str = "en",
         tmp.unlink()
     con = sqlite3.connect(tmp)
     con.execute("""CREATE TABLE entries(key TEXT, word TEXT, pos TEXT, etymology TEXT,
-                   templates TEXT, derived TEXT, related TEXT, gloss TEXT)""")
+                   templates TEXT, derived TEXT, related TEXT, gloss TEXT, senses TEXT,
+                   detail TEXT, ipa TEXT)""")
     stats = {"lines": 0, "kept": 0, "bad": 0}
     batch = []
-    with open(jsonl_path, encoding="utf-8", errors="replace") as f:
+    opener = gzip.open if jsonl_path.suffix == ".gz" else open
+    with opener(jsonl_path, "rt", encoding="utf-8", errors="replace") as f:
         for line in f:
             stats["lines"] += 1
             try:
                 o = json.loads(line)
                 if o.get("lang_code") != lang_code or not isinstance(o.get("word"), str):
                     continue
-                senses = o.get("senses") or []
-                gloss = None
-                for s in senses:
-                    g = s.get("glosses") if isinstance(s, dict) else None
-                    if g:
-                        gloss = g[0]
-                        break
+                details = _sense_details(o.get("senses"))
+                meanings = [(f"({', '.join(d['tags'])}) " if d["tags"] else "") + d["gloss"] for d in details]
                 batch.append((o["word"].lower(), o["word"], o.get("pos"),
                               o.get("etymology_text"),
                               json.dumps(o.get("etymology_templates") or []),
                               json.dumps(_words(o.get("derived"))),
-                              json.dumps(_words(o.get("related"))), gloss))
+                              json.dumps(_words(o.get("related"))),
+                              meanings[0] if meanings else None, json.dumps(meanings),
+                              json.dumps(details), json.dumps(_ipa_list(o.get("sounds")))))
                 stats["kept"] += 1
             except Exception:  # noqa: BLE001
                 stats["bad"] += 1
                 continue
             if len(batch) >= 5000:
-                con.executemany("INSERT INTO entries VALUES (?,?,?,?,?,?,?,?)", batch)
+                con.executemany("INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?)", batch)
                 batch.clear()
                 if progress:
                     progress(stats["lines"])
     if batch:
-        con.executemany("INSERT INTO entries VALUES (?,?,?,?,?,?,?,?)", batch)
+        con.executemany("INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?)", batch)
     con.execute("CREATE INDEX idx_key ON entries(key)")
     con.commit()
     con.close()
@@ -99,6 +140,8 @@ class WiktIndex:
     def __init__(self, db_path: Path):
         self.db_path = Path(db_path)
         self.con = sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True, check_same_thread=False)
+        cols = {r[1] for r in self.con.execute("PRAGMA table_info(entries)")}
+        self.has_senses, self.has_detail, self.has_ipa = "senses" in cols, "detail" in cols, "ipa" in cols
 
     @classmethod
     def open_if_exists(cls, db_path: Path) -> Optional["WiktIndex"]:
@@ -108,18 +151,25 @@ class WiktIndex:
             return None
 
     def lookup(self, word: str) -> List[dict]:
-        rows = self.con.execute(
-            "SELECT word,pos,etymology,templates,derived,related,gloss FROM entries WHERE key=?",
-            (word.strip().lower(),)).fetchall()
+        cols = ["word", "pos", "etymology", "templates", "derived", "related", "gloss"]
+        cols += [c for c, ok in (("senses", self.has_senses), ("detail", self.has_detail), ("ipa", self.has_ipa)) if ok]
+        rows = self.con.execute(f"SELECT {','.join(cols)} FROM entries WHERE key=?", (word.strip().lower(),)).fetchall()
+
+        def load(x):
+            try:
+                return json.loads(x) if x else []
+            except Exception:  # noqa: BLE001
+                return []
         out = []
-        for w, pos, ety, tpl, der, rel, gloss in rows:
-            def load(s):
-                try:
-                    return json.loads(s) if s else []
-                except Exception:  # noqa: BLE001
-                    return []
-            out.append({"word": w, "pos": pos, "etymology": ety, "templates": load(tpl),
-                        "derived": load(der), "related": load(rel), "gloss": gloss})
+        for r in rows:
+            d = dict(zip(cols, r))
+            senses = load(d.get("senses"))
+            if not senses and d.get("gloss"):
+                senses = [d["gloss"]]
+            out.append({"word": d["word"], "pos": d["pos"], "etymology": d["etymology"],
+                        "templates": load(d["templates"]), "derived": load(d["derived"]),
+                        "related": load(d["related"]), "gloss": d["gloss"], "senses": senses,
+                        "detail": load(d.get("detail")), "ipa": load(d.get("ipa"))})
         return out
 
     def first_gloss(self, word: str) -> Optional[str]:
@@ -173,3 +223,26 @@ def part_meaning(wikt: WiktIndex, part: str) -> Optional[str]:
         if g:
             return g
     return None
+
+
+def resolve_meanings(wikt: "WiktIndex", word: str, per_pos: int = 6) -> List[dict]:
+    """Meanings per part of speech. A sense that only says 'plural of X' or 'past tense of X'
+    is expanded with the meanings of X, so inflected words still get a real definition."""
+    out = []
+    for e in wikt.lookup(word):
+        det = e.get("detail") or [{"gloss": g, "tags": [], "form_of": None, "example": None, "synonyms": []}
+                                   for g in e["senses"]]
+        items = []
+        for d in det[:per_pos]:
+            item = dict(d)
+            if d.get("form_of"):
+                lem = []
+                for le in wikt.lookup(d["form_of"]):
+                    lem += [x for x in le["senses"][:3] if not x.lower().startswith(("plural of", "past tense of"))]
+                    if len(lem) >= 3:
+                        break
+                item["lemma"], item["lemma_senses"] = d["form_of"], lem[:3]
+            items.append(item)
+        if items:
+            out.append({"pos": e.get("pos"), "word": e["word"], "items": items, "total": len(det)})
+    return out

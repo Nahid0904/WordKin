@@ -28,7 +28,7 @@ class Stub:
 
     # widgets return their default
     def text_input(self, label, value="", **k):
-        return OVERRIDES.get(k.get("key"), value)
+        return OVERRIDES.get(k.get("key"), st.session_state.get(k.get("key"), value))
 
     def number_input(self, label, min_value=None, max_value=None, value=None, *a, **k):
         if value is None and a:
@@ -64,6 +64,9 @@ class Stub:
     def radio(self, label, options, **k):
         return list(options)[0]
 
+    def data_editor(self, data, *a, **k):
+        return data
+
     def container(self, *a, **k):
         return Stub()
 
@@ -89,6 +92,7 @@ class Stub:
 
 st = Stub()
 st.session_state = {}
+st.column_config = Stub("cc")
 st.sidebar = Stub("sidebar")
 st.cache_resource = lambda f=None, **k: (f if f else (lambda g: g))
 st.cache_data = lambda f=None, **k: (f if f else (lambda g: g))
@@ -99,6 +103,7 @@ for n in dir(st):
         setattr(mod, n, getattr(st, n))
 mod.sidebar = st.sidebar
 mod.session_state = st.session_state
+mod.column_config = st.column_config
 mod.cache_resource = st.cache_resource
 mod.cache_data = st.cache_data
 mod.set_page_config = st.set_page_config

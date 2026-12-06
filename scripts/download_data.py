@@ -3,7 +3,10 @@
     python scripts/download_data.py              # CMU only
     python scripts/download_data.py --wiktionary # also Kaikki English JSONL (several GB)
 
-If a URL fails, download the file by hand and put it in data/ with the same name.
+Kaikki has changed how it distributes data and may mark the old per-language file as deprecated.
+If the Wiktionary download fails, get an English (or the full raw Wiktextract) JSONL file by hand from
+https://kaikki.org/dictionary/rawdata.html and save it in data/ (a .gz file is fine; the index builder reads
+it directly and keeps only English entries). The full raw file is very large and takes a long time to index.
 """
 import argparse
 import sys
@@ -14,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from vbx import config  # noqa: E402
 
 CMU_URL = "https://raw.githubusercontent.com/cmusphinx/cmudict/master/cmudict.dict"
+MORPHYNET_URL = "https://raw.githubusercontent.com/kbatsuren/MorphyNet/main/eng/eng.derivational.v1.tsv"
 WIKT_URL = "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl"
 
 
@@ -52,6 +56,7 @@ if __name__ == "__main__":
     ap.add_argument("--wiktionary", action="store_true")
     args = ap.parse_args()
     ok = fetch(CMU_URL, config.CMU_PATH, 1_000_000)
+    ok = fetch(MORPHYNET_URL, config.MORPHYNET_PATH, 1_000_000) and ok
     if args.wiktionary:
         ok = fetch(WIKT_URL, config.WIKT_JSONL, 100_000_000) and ok
         print("Next: python scripts/build_wikt_index.py")

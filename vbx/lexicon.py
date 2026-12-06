@@ -47,6 +47,15 @@ class Lexicon:
         p = self.pron(word)
         return n_syllables(p) if p else None
 
+    def suggest(self, word: str, n: int = 5) -> List[str]:
+        """Close spellings for a word that was not found."""
+        import difflib
+        w = word.lower().strip()
+        if len(w) < 3:
+            return []
+        pool = [c for c in self.with_prefix(w[:2], limit=100000) if abs(len(c) - len(w)) <= 2]
+        return difflib.get_close_matches(w, pool, n=n, cutoff=0.75)
+
     def with_prefix(self, prefix: str, limit: int = 200) -> List[str]:
         """All words starting with prefix (fast, uses a sorted index)."""
         if self._sorted is None:

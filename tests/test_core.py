@@ -96,13 +96,13 @@ class TestFamiliesAndDiscovery(unittest.TestCase):
         rows = discovery.scan_affix(self.lex, "able", "stress_from_left")
         cases = compare.rows_to_cases(rows)
         self.assertGreater(len(cases), 0)
-        res = compare.compare_all(cases, "stress_from_left")
+        res = compare.compare_all(cases, "stress_from_left")["rows"]
         self.assertEqual(len(res), 4)   # three models + copy-the-base baseline
         for r in res[:3]:
             self.assertFalse(math.isnan(r["fit_loglik"]))
 
     def test_compare_empty_cases(self):
-        res = compare.compare_all([], "stress_from_left")
+        res = compare.compare_all([], "stress_from_left")["rows"]
         self.assertEqual(len(res), 4)
 
 

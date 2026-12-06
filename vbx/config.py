@@ -10,6 +10,8 @@ DATA_DIR = Path(os.environ.get("VBX_DATA", ROOT / "data"))
 CMU_PATH = DATA_DIR / "cmudict.dict"
 WIKT_JSONL = DATA_DIR / "kaikki-english.jsonl"
 WIKT_DB = DATA_DIR / "wikt_en.sqlite"
+MORPHYNET_PATH = DATA_DIR / "morphynet_eng_deriv.tsv"
+CELEX_DIR = DATA_DIR / "celex"
 
 
 @dataclass(frozen=True)

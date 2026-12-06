@@ -1,6 +1,9 @@
-streamlit>=1.39
+streamlit>=1.40
 pandas>=2.0
 numpy>=1.24
 cmudict>=1.0
-# optional: weight votes by word frequency
-wordfreq>=3.0
+wordfreq>=3.0      # optional: lets common words vote louder
+
+# Optional extras (uncomment to install):
+# nltk>=3.8        # WordNet meanings; then run: python -m nltk.downloader wordnet
+# g2p_en>=2.1      # predicted pronunciations for words in no dictionary

@@ -15,7 +15,7 @@ group's own constraints and fitted values before drawing research conclusions.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 
@@ -68,11 +68,15 @@ def vote_weight(b: Base, params: Params) -> float:
 
 
 def candidate_set(bases: Sequence[Base], n_new: int, feature: str) -> List[int]:
-    cands = sorted({b.value for b in bases if b.value is not None})
-    if feature == "stress_from_left":
-        fitting = [c for c in cands if c <= n_new]
-        cands = fitting or cands
-    return cands
+    """Every candidate the new word could have, independent of what the relatives vote for.
+
+    For stress features that is every syllable 1..n_new, so a markedness-only account is
+    not limited to positions the relatives happen to show. Other features use the values
+    seen among the relatives.
+    """
+    if feature in ("stress_from_left", "stress_from_right"):
+        return list(range(1, max(1, n_new) + 1))
+    return sorted({b.value for b in bases if b.value is not None})
 
 
 def prepare(bases: Sequence[Base], n_new: int, feature: str, params: Params):
@@ -107,6 +111,7 @@ class Prediction:
     probs: Dict[int, float]
     scores: Dict[int, float]
     breakdown: Dict[int, dict]
+    ignored: List[str] = field(default_factory=list)   # relatives whose value cannot occur in the new word
 
     @property
     def top(self) -> int:
@@ -125,4 +130,5 @@ def predict(bases: Sequence[Base], n_new: int, feature: str, params: Params) -> 
         pen = params.w_mark * markedness(feature, c, n_new, params)
         scores[c] = sum(votes.values()) - pen
         breakdown[c] = {"votes": votes, "markedness": -pen}
-    return Prediction(softmax(scores), scores, breakdown)
+    ignored = [b.word for b in usable if b.value not in cands]
+    return Prediction(softmax(scores), scores, breakdown, ignored)
