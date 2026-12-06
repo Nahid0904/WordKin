@@ -158,6 +158,77 @@ pron = Pronouncer(lex, wikt, use_g2p=use_g2p, celex=celex, use_online=True)
 for _w, (_n, _s) in st.session_state.get("manual_pron", {}).items():
     pron.set_manual(_w, _n, _s)
 
+ALL_AFFIXES = list(dict.fromkeys(
+    ENDINGS + ["ible", "ation", "ition", "ness", "less", "ify", "ate", "ic", "ly", "er", "or", "ist", "ism", "ary", "ory"]
+))
+
+
+def _combined_word(base: str, affix: str) -> str:
+    b, a = base.strip().lower(), clean_ending(affix) or ""
+    if not b or not a:
+        return b
+    actual = discovery.find_derivative(b, a, lex)
+    if actual:
+        return actual
+    for cand in discovery.spell_forms(b, a):
+        cp = pron.get(cand)
+        if cp and cp.reliable and cp.source != "Entered by you":
+            return cand
+    return discovery.spell_forms(b, a)[0]
+
+
+def _sync_from_word(word: str, origin_tab: str) -> None:
+    w = (word or "").strip().lower()
+    if not w or not w.replace("-", "").replace("'", "").isalpha():
+        return
+    dec = discovery.decompose_word(w, lex, ALL_AFFIXES, wikt=wikt, morphy=morphy, celex=celex)
+    if dec:
+        b, aff = dec
+    else:
+        b = w
+        aff = st.session_state.get("fam_end", "able")
+    if origin_tab != "lookup":
+        st.session_state["lookup"] = w
+    if origin_tab != "family":
+        st.session_state["fam_base"] = b
+        st.session_state["fam_end"] = aff
+    if origin_tab != "compare":
+        st.session_state["cmp_end"] = aff
+    if origin_tab != "speech":
+        st.session_state["spk_target"] = w
+    st.session_state["synced_word"] = w
+
+
+def _on_lookup_change() -> None:
+    _sync_from_word(st.session_state.get("lookup", ""), "lookup")
+
+
+def _on_family_change() -> None:
+    b = st.session_state.get("fam_base", "").strip().lower()
+    a = clean_ending(st.session_state.get("fam_end", "")) or "able"
+    target = _combined_word(b, a)
+    if target:
+        st.session_state["lookup"] = target
+        st.session_state["spk_target"] = target
+        st.session_state["synced_word"] = target
+    st.session_state["cmp_end"] = a
+
+
+def _on_compare_change() -> None:
+    a = clean_ending(st.session_state.get("cmp_end", ""))
+    if a:
+        st.session_state["fam_end"] = a
+        b = st.session_state.get("fam_base", "").strip().lower()
+        if b:
+            target = _combined_word(b, a)
+            st.session_state["lookup"] = target
+            st.session_state["spk_target"] = target
+            st.session_state["synced_word"] = target
+
+
+def _on_speech_change() -> None:
+    _sync_from_word(st.session_state.get("spk_target", ""), "speech")
+
 
 # ---------- shared helpers ----------
 def build_bases(base, chosen):
@@ -305,7 +376,7 @@ def tab_home():
 def tab_lookup():
     md(ui.headline("Word Explorer", "Type any word — common, rare, or newly invented — to see its rhythm, parts, and family."))
     st.session_state.setdefault("lookup", "")
-    word = st.text_input("Type a word", key="lookup",
+    word = st.text_input("Type a word", key="lookup", on_change=_on_lookup_change,
                          placeholder="e.g. remediable, serendipity, unpredictable").strip().lower()
     if not word:
         st.caption("Try typing words like remediable, illustrative, admiration, serendipity, or any word you invent.")
@@ -426,8 +497,10 @@ def tab_family():
                    "Combine any starting word and ending (real or invented) to see how its family shapes the stress."))
 
     c1, c2 = st.columns(2)
-    base = c1.text_input("Starting word", key="fam_base", placeholder="e.g. remedy, google, coffee").strip().lower()
-    affix = clean_ending(c2.text_input("Ending", key="fam_end", help="For example: able, ive, ion, ity, ment, ize"))
+    base = c1.text_input("Starting word", key="fam_base", on_change=_on_family_change,
+                         placeholder="e.g. remedy, google, coffee").strip().lower()
+    affix = clean_ending(c2.text_input("Ending", key="fam_end", on_change=_on_family_change,
+                                       help="For example: able, ive, ion, ity, ment, ize"))
     st.caption("Examples: remedy + able · predict + able · admire + able · illustrate + ive · google + able   |   "
                "Common endings: -able, -ive, -ion, -ity, -al, -ment, -ize, -ous")
     if not base:
@@ -489,9 +562,10 @@ def tab_family():
             fam.relatives, _ = discovery.exclude_target(base, fam.relatives, affix)
             fam.relatives, rejected = verified.apply(base, fam.relatives, vstore)
         chosen = cc1.multiselect("Relatives included in the vote", fam.relatives,
-                                 default=fam.relatives[:10]) if fam.relatives else []
+                                 default=fam.relatives[:10], key=f"fam_chosen_{base}_{affix}") if fam.relatives else []
         n_new = cc2.number_input("Syllables in new word", min_value=1, max_value=20,
-                                 value=min(20, max(1, n_default)), help=how)
+                                 value=min(20, max(1, n_default)), help=how,
+                                 key=f"fam_nsyl_{base}_{affix}_{n_default}")
         st.caption(how)
         s1, s2, s3, s4 = st.columns(4)
         params = model.Params(
@@ -598,7 +672,8 @@ def tab_compare():
     md(ui.headline("Which Pronunciation Theory Fits Best?",
                    "Tests four theories on real dictionary words where relatives disagree about stress."))
     c1, c2 = st.columns([1, 1])
-    affix = clean_ending(c1.text_input("Ending to test", key="cmp_end", help="For example able, ive, ion, ity."))
+    affix = clean_ending(c1.text_input("Ending to test", key="cmp_end", on_change=_on_compare_change,
+                                       help="For example able, ive, ion, ity."))
     max_cases = int(c2.number_input("Sample size limit", min_value=20, max_value=2000, value=300))
     st.caption("Examples: -able, -ive, -ion, -ity, -al, -ment, -ize, -ous")
     if affix is None:
@@ -767,23 +842,30 @@ def tab_audio():
         up = st.file_uploader("Or upload a WAV recording", type=["wav"], key="wavup")
     src = rec or up
 
-    typed_word = st.text_input(
-        "Target word (leave blank to auto-detect what you say, or type a word)",
-        value="",
-        placeholder=(f"Auto-detect from speech (or leave blank to check '{last['label']}')"
-                     if last else "Leave blank to auto-detect from your voice, or type a word"),
-        key="spk_target",
-    ).strip().lower()
-
+    st.session_state.setdefault("spk_target", "")
     heard = None
     raw_bytes = None
     if src is not None:
         raw_bytes = src.getvalue()
         h = hashlib.sha1(raw_bytes).hexdigest()
         heard = cached_transcribe(h, raw_bytes)
-        if heard:
-            md(ui.note("ok", f"You said: \"{heard}\"",
-                       "WordKin recognized this word and updated the stress prediction below."))
+        if heard and st.session_state.get("_last_audio_hash") != h:
+            st.session_state["_last_audio_hash"] = h
+            st.session_state["_last_heard"] = heard
+            _sync_from_word(heard, origin_tab="all")
+            st.rerun()
+
+    typed_word = st.text_input(
+        "Target word (auto-synced across tabs, or auto-detected from your voice)",
+        on_change=_on_speech_change,
+        placeholder=(f"Auto-detect from speech (or leave blank to check '{last['label']}')"
+                     if last else "Leave blank to auto-detect from your voice, or type a word"),
+        key="spk_target",
+    ).strip().lower()
+
+    if heard:
+        md(ui.note("ok", f"You said: \"{heard}\"",
+                   "WordKin recognized this word and updated all tabs with accurate predictions."))
 
     active_word = typed_word or heard
     if last and ((not typed_word and not heard) or (active_word == last.get("word"))):

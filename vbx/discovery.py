@@ -65,6 +65,27 @@ def find_derivative(base: str, affix: str, lex: Lexicon) -> Optional[str]:
     return next((w for w in spell_forms(base, affix) if w in lex and w != base), None)
 
 
+def decompose_word(word: str, lex: Lexicon, affixes, wikt=None, morphy=None, celex=None) -> Optional[Tuple[str, str]]:
+    """Split a derived word into (base, affix) using dictionary/morphological evidence."""
+    w = word.strip().lower()
+    if not w:
+        return None
+    for aff in sorted(affixes, key=len, reverse=True):
+        if w.endswith(aff) and len(w) > len(aff) + 2:
+            chosen = choose_base(w, aff, lex, wikt=wikt, morphy=morphy, celex=celex)
+            if chosen is not None:
+                return chosen[0], aff
+            if wikt is not None:
+                for c in base_candidates(w, aff):
+                    if c != w and wikt.lookup(c):
+                        return c, aff
+    if morphy is not None:
+        for base, aff, kind in morphy.parents.get(w, []):
+            if kind == "suffix" and aff and (base in lex or (wikt is not None and wikt.lookup(base))):
+                return base, aff
+    return None
+
+
 def _distance(a: str, b: str) -> int:
     prev = list(range(len(b) + 1))
     for i, ca in enumerate(a, 1):

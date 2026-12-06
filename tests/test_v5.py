@@ -68,6 +68,13 @@ class TestOOVAndSilentOffline(unittest.TestCase):
     def test_transcribe_fails_silently_on_non_speech(self):
         self.assertIsNone(audio.transcribe_wav_bytes(b"not-a-wav"))
 
+    def test_decompose_word_for_cross_tab_sync(self):
+        lex = lexicon.sample_lexicon()
+        affs = ["able", "ive", "ion", "al"]
+        self.assertEqual(discovery.decompose_word("remediable", lex, affs), ("remedy", "able"))
+        self.assertEqual(discovery.decompose_word("admiration", lex, affs), ("admire", "ion"))
+        self.assertIsNone(discovery.decompose_word("remedy", lex, affs))
+
 
 if __name__ == "__main__":
     unittest.main()
