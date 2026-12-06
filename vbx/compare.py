@@ -187,7 +187,8 @@ def _folds(cases: Sequence[Case], k: int, seed: int):
 
 
 def cross_validate(cases: Sequence[Case], feature: str, model: str, k: int = 5, seed: int = 0,
-                   base: Optional[Params] = None, free_extra: Sequence[str] = ()) -> Dict[str, object]:
+                   base: Optional[Params] = None, free_extra: Sequence[str] = (),
+                   progress: Optional[Callable[[int, int], None]] = None) -> Dict[str, object]:
     """Family-disjoint k-fold cross-validation. Results are aligned with the input order."""
     cases = list(cases)
     nan = float("nan")
@@ -205,6 +206,8 @@ def cross_validate(cases: Sequence[Case], feature: str, model: str, k: int = 5, 
         ev = evaluate([cases[i] for i in test_idx], feature, p)
         for i, h, l in zip(test_idx, ev["hits"], ev["lls"]):
             hits[i], lls[i] = h, l
+        if progress:
+            progress(f + 1, len(folds))
     groups = [c.group for c in cases]
     return {"n": len(cases), "cv_accuracy": sum(hits) / len(hits), "cv_loglik": sum(lls),
             "ci": bootstrap_ci(hits, groups, seed=seed), "hits": hits, "lls": lls, "groups": groups,
@@ -219,13 +222,21 @@ def baseline_copy_base(cases: Sequence[Case]) -> Dict[str, object]:
 
 
 def compare_all(cases: Sequence[Case], feature: str, k: int = 5, seed: int = 0,
-                base: Optional[Params] = None, use_freq: bool = False) -> Dict[str, object]:
+                base: Optional[Params] = None, use_freq: bool = False,
+                progress: Optional[Callable[[float, str], None]] = None) -> Dict[str, object]:
     extra = ["w_freq"] if use_freq else []
     rows, per_case = [], {}
     cv_info = {}
-    for key, label in MODELS.items():
+    n_models = len(MODELS)
+    for idx, (key, label) in enumerate(MODELS.items()):
+        if progress:
+            progress(idx / n_models, f"Fitting {label}...")
         full = fit(cases, feature, key, base, free_extra=extra)
-        cv = cross_validate(cases, feature, key, k, seed, base, free_extra=extra)
+        cv = cross_validate(
+            cases, feature, key, k, seed, base, free_extra=extra,
+            progress=(lambda f, tot, i=idx, lbl=label: progress((i + f / max(1, tot)) / n_models, f"Cross-validating {lbl} (fold {f}/{tot})"))
+            if progress else None,
+        )
         per_case[key] = cv
         cv_info = cv
         rows.append({"model": label, "n": full.get("n", 0),
@@ -234,6 +245,8 @@ def compare_all(cases: Sequence[Case], feature: str, k: int = 5, seed: int = 0,
                      "cv_loglik": cv["cv_loglik"], "w_local": full.get("w_local"),
                      "w_remote": full.get("w_remote"), "w_mark": full.get("w_mark"),
                      "w_freq": full.get("w_freq")})
+    if progress:
+        progress(1.0, "Finalizing comparison...")
     b = baseline_copy_base(cases)
     rows.append({"model": "Baseline: copy the base", "n": b["n"], "fit_accuracy": b["accuracy"],
                  "cv_accuracy": b["accuracy"], "cv_ci_low": b["ci"][0], "cv_ci_high": b["ci"][1]})

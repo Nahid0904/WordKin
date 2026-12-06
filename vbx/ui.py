@@ -118,6 +118,16 @@ padding:.16rem .6rem;border-radius:999px;background:var(--primary-soft);border:1
 .vbx-piece small{display:block;font-size:.8rem;opacity:.78;}
 .vbx-svg-box{border:1px solid var(--line);border-radius:16px;padding:.75rem;background:var(--wash);margin:.5rem 0 1rem 0;overflow-x:auto;}
 .vbx-svg-box svg{display:block;max-width:100%;height:auto;margin:0 auto;}
+@keyframes vbxStripes{0%{background-position:0 0;}100%{background-position:40px 0;}}
+.vbx-prog{border:1px solid var(--line);border-radius:14px;padding:.85rem 1.05rem;background:var(--wash);margin:.6rem 0 1rem 0;}
+.vbx-prog-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:.45rem;gap:12px;}
+.vbx-prog-lbl{font-weight:600;font-size:.98rem;}
+.vbx-prog-pct{font-family:'Source Serif 4',Georgia,serif;font-weight:700;font-size:1.15rem;color:var(--primary);}
+.vbx-prog-track{height:12px;border-radius:999px;background:var(--wash-hi);overflow:hidden;border:1px solid var(--line);}
+.vbx-prog-fill{height:100%;border-radius:999px;transition:width .22s ease;
+background-image:linear-gradient(45deg,rgba(255,255,255,.22) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.22) 50%,rgba(255,255,255,.22) 75%,transparent 75%,transparent),linear-gradient(90deg,var(--primary),var(--local));
+background-size:40px 40px,100% 100%;animation:vbxStripes 1.1s linear infinite;}
+.vbx-prog-det{font-size:.86rem;opacity:.75;margin-top:.35rem;}
 @media (max-width:640px){.vbx-power{grid-template-columns:1fr;}.vbx-tile{min-width:78px;}}
 """
 
@@ -427,3 +437,16 @@ def meanings(senses: Sequence[str], pos: str = "", limit: int = 6) -> str:
     items = "".join(f"<li>{esc(m)}</li>" for m in list(senses)[:limit])
     p = f'<span class="vbx-pos">{esc(pos)}</span>' if pos else ""
     return f'{p}<ol class="vbx-meanings">{items}</ol>'
+
+
+def progress_bar(frac: float, label: str, detail: str = "") -> str:
+    """Animated real-percentage progress bar (frac in [0, 1])."""
+    pct = max(0.0, min(100.0, float(frac) * 100.0))
+    det = f'<div class="vbx-prog-det">{esc(detail)}</div>' if detail else ""
+    return (
+        f'<div class="vbx-prog">'
+        f'<div class="vbx-prog-top"><span class="vbx-prog-lbl">{esc(label)}</span>'
+        f'<span class="vbx-prog-pct">{pct:.0f}%</span></div>'
+        f'<div class="vbx-prog-track"><div class="vbx-prog-fill" style="width:{pct:.1f}%"></div></div>'
+        f'{det}</div>'
+    )

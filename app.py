@@ -230,6 +230,12 @@ def _on_speech_change() -> None:
     _sync_from_word(st.session_state.get("spk_target", ""), "speech")
 
 
+# Apply deferred cross-tab sync (e.g. from microphone transcription) BEFORE any widget is instantiated
+_pending_sync = st.session_state.pop("_pending_sync_word", None)
+if _pending_sync:
+    _sync_from_word(_pending_sync, origin_tab="all")
+
+
 # ---------- shared helpers ----------
 def build_bases(base, chosen):
     bases = []
@@ -691,11 +697,54 @@ def tab_compare():
     if affix is None:
         md(ui.note("warn", "Check the ending", "Use letters only, for example able."))
         return
-    if not st.button("Run comparison", type="primary", key="runcmp"):
-        md(ui.note("info", "Ready to run", "Click Run comparison to visualize how each theory performs."))
-        return
-
-    out = cached_compare(affix, FEATURE, lex.source, drop_amb, use_freq, max_cases, use_wikt_scan)
+    cmp_key = (affix, lex.source, drop_amb, use_freq, max_cases, use_wikt_scan)
+    run_cmp = st.button("Run comparison", type="primary", key="runcmp")
+    cmp_store = st.session_state.setdefault("cmp_results", {})
+    if run_cmp or cmp_key not in cmp_store:
+        if not run_cmp:
+            md(ui.note("info", "Ready to run", "Click Run comparison to visualize how each theory performs."))
+            return
+        pbar = st.empty()
+        pbar.markdown(ui.progress_bar(0.02, f"Scanning dictionary for -{affix}...", "Preparing lexicon"),
+                      unsafe_allow_html=True)
+        rows = discovery.scan_affix(
+            lex, affix, FEATURE,
+            wikt=wikt if use_wikt_scan else None,
+            morphy=morphy if use_wikt_scan else None,
+            celex=celex if use_wikt_scan else None,
+            progress=lambda f, msg: pbar.markdown(
+                ui.progress_bar(0.02 + 0.43 * f, f"Scanning -{affix}", msg), unsafe_allow_html=True
+            ),
+        )
+        pbar.markdown(ui.progress_bar(0.46, "Preparing word families...", f"Found {len(rows)} words ending in -{affix}"),
+                      unsafe_allow_html=True)
+        cases = compare.rows_to_cases(rows, drop_ambiguous=drop_amb, zipf_fn=freq.zipf if use_freq else None)
+        total = len(cases)
+        if total > max_cases:
+            cases = random.Random(0).sample(cases, max_cases)
+        res = (compare.compare_all(
+            cases, FEATURE, use_freq=use_freq,
+            progress=lambda f, msg: pbar.markdown(
+                ui.progress_bar(0.48 + 0.44 * f, f"Evaluating models on {len(cases)} cases", msg),
+                unsafe_allow_html=True,
+            ),
+        ) if cases else None)
+        influence, fitted = None, {}
+        if res:
+            pbar.markdown(ui.progress_bar(0.94, "Computing family influence...", "Analyzing Shapley shares"),
+                          unsafe_allow_html=True)
+            fitted = compare.params_from_rows(res["rows"])
+            v = fitted.get("voting")
+            if v is not None:
+                influence = pivot.aggregate_influence(cases, FEATURE, v)
+        pbar.markdown(ui.progress_bar(1.0, "Comparison complete", f"Tested {len(cases)} disagreement cases"),
+                      unsafe_allow_html=True)
+        pbar.empty()
+        cmp_store[cmp_key] = {
+            "summary": discovery.summarize(rows, drop_amb), "total_cases": total,
+            "used_cases": len(cases), "results": res, "influence": influence, "cases": cases, "fitted": fitted,
+        }
+    out = cmp_store[cmp_key]
     sm = out["summary"]
     md(ui.kpi_row([
         (f"{sm['pairs']:,}", f"Words ending in -{affix}"),
@@ -780,35 +829,54 @@ def tab_discover():
     if not endings:
         md(ui.note("info", "Pick or type at least one ending"))
         return
-    if not st.button("Scan endings", type="primary", key="rundisc"):
-        md(ui.note("info", "Ready to scan", "Click Scan endings to analyze dictionary patterns for the chosen endings."))
-        return
-
-    summary, all_rows = [], []
-    for e in endings[:10]:
-        rows = cached_scan(e, FEATURE, lex.source, use_wikt_scan)
-        s_ = discovery.summarize(rows, drop_amb)
-        backed = sum(1 for r in rows if r.base_evidence.startswith("wiktionary") or r.base_evidence in ("morphynet", "celex"))
-        summary.append({"Ending": "-" + e, "Words": s_["pairs"], "Evidence-backed": backed,
-                        "Disagreements": s_["split"], "Copies base": s_["local"],
-                        "Copies relative": s_["remote"], "Other": s_["neither"]})
-        all_rows += [{"Ending": "-" + e, "New word": r.derivative, "Built from": r.base,
-                      "Evidence": r.base_evidence, "Base stress": r.base_value, "New stress": r.derived_value,
-                      "Relatives": ", ".join(f"{w}:{v}" for w, v in r.remote[:6]),
-                      "Result": {"local": "copies base", "remote": "copies relative",
-                                 "neither": "neither", "uninformative": "relatives agree"}[r.outcome],
-                      "Unreliable": r.ambiguous} for r in rows]
+    targets = endings[:10]
+    disc_key = (tuple(targets), lex.source, drop_amb, use_wikt_scan)
+    run_disc = st.button("Scan endings", type="primary", key="rundisc")
+    disc_store = st.session_state.setdefault("disc_results", {})
+    if run_disc or disc_key not in disc_store:
+        if not run_disc:
+            md(ui.note("info", "Ready to scan", "Click Scan endings to analyze dictionary patterns for the chosen endings."))
+            return
+        pbar = st.empty()
+        summary, all_rows = [], []
+        n_end = max(1, len(targets))
+        for i, e in enumerate(targets):
+            rows = discovery.scan_affix(
+                lex, e, FEATURE,
+                wikt=wikt if use_wikt_scan else None,
+                morphy=morphy if use_wikt_scan else None,
+                celex=celex if use_wikt_scan else None,
+                progress=lambda f, msg, idx=i, end=e: pbar.markdown(
+                    ui.progress_bar((idx + f) / n_end, f"Scanning -{end} ({idx + 1}/{n_end})", msg),
+                    unsafe_allow_html=True,
+                ),
+            )
+            s_ = discovery.summarize(rows, drop_amb)
+            backed = sum(1 for r in rows if r.base_evidence.startswith("wiktionary") or r.base_evidence in ("morphynet", "celex"))
+            summary.append({"Ending": "-" + e, "Words": s_["pairs"], "Evidence-backed": backed,
+                            "Disagreements": s_["split"], "Copies base": s_["local"],
+                            "Copies relative": s_["remote"], "Other": s_["neither"]})
+            all_rows += [{"Ending": "-" + e, "New word": r.derivative, "Built from": r.base,
+                          "Evidence": r.base_evidence, "Base stress": r.base_value, "New stress": r.derived_value,
+                          "Relatives": ", ".join(f"{w}:{v}" for w, v in r.remote[:6]),
+                          "Result": {"local": "copies base", "remote": "copies relative",
+                                     "neither": "neither", "uninformative": "relatives agree"}[r.outcome],
+                          "Unreliable": r.ambiguous} for r in rows]
+        pbar.markdown(ui.progress_bar(1.0, "Scan complete", f"Scanned {len(targets)} endings"), unsafe_allow_html=True)
+        pbar.empty()
+        disc_store[disc_key] = (summary, all_rows)
+    summary, all_rows = disc_store[disc_key]
 
     sum_df = pd.DataFrame(summary)
     if len(sum_df) and sum_df["Disagreements"].sum() > 0:
         melt = sum_df.melt(id_vars=["Ending"], value_vars=["Copies base", "Copies relative", "Other"],
-                           var_name="Outcome", value_name="Words")
+                           var_name="Outcome", value_name="Case count")
         ch = (alt.Chart(melt)
               .mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
               .encode(y=alt.Y("Ending:N", title=""),
-                      x=alt.X("Words:Q", title="Disagreement words"),
+                      x=alt.X("Case count:Q", title="Disagreement words"),
                       color=alt.Color("Outcome:N", scale=alt.Scale(range=["#14A39B", "#F0A202", "#8793AD"])),
-                      tooltip=["Ending", "Outcome", "Words"])
+                      tooltip=["Ending", "Outcome", "Case count"])
               .properties(height=max(160, len(sum_df) * 34)))
         st.altair_chart(ch, use_container_width=True)
 
@@ -859,15 +927,24 @@ def tab_audio():
     st.session_state.setdefault("spk_target", "")
     heard = None
     raw_bytes = None
+    speech_pbar = st.empty()
     if src is not None:
         raw_bytes = src.getvalue()
         h = hashlib.sha1(raw_bytes).hexdigest()
-        heard = cached_transcribe(h, raw_bytes)
-        if heard and st.session_state.get("_last_audio_hash") != h:
+        if st.session_state.get("_last_audio_hash") != h:
+            speech_pbar.markdown(ui.progress_bar(0.35, "Listening to your audio...", "Recognizing spoken word"),
+                                 unsafe_allow_html=True)
+            heard = cached_transcribe(h, raw_bytes)
             st.session_state["_last_audio_hash"] = h
             st.session_state["_last_heard"] = heard
-            _sync_from_word(heard, origin_tab="all")
-            st.rerun()
+            if heard:
+                st.session_state["_pending_sync_word"] = heard
+                speech_pbar.markdown(ui.progress_bar(1.0, f"Recognized \"{heard}\"", "Updating all tabs..."),
+                                     unsafe_allow_html=True)
+                st.rerun()
+        else:
+            heard = st.session_state.get("_last_heard")
+    speech_pbar.empty()
 
     typed_word = st.text_input(
         "Target word (auto-synced across tabs, or auto-detected from your voice)",
@@ -916,12 +993,19 @@ def tab_audio():
                    "Type the word you said in the box above so WordKin can check your syllable stress."))
         return
 
+    audio_pbar = st.empty()
+    audio_pbar.markdown(ui.progress_bar(0.33, "Reading audio waveform...", "Decoding PCM samples"),
+                        unsafe_allow_html=True)
     x, sr = audio.read_wav_bytes(raw_bytes)
     if n_syl < 2:
+        audio_pbar.empty()
         md(ui.note("info", f"'{label}' has 1 syllable", "Stress comparison applies to words with 2 or more syllables."))
         return
 
+    audio_pbar.markdown(ui.progress_bar(0.70, f"Measuring {n_syl} syllables...", "Computing loudness, duration, and pitch"),
+                        unsafe_allow_html=True)
     res = audio.detect_stress(x, sr, n_syl)
+    audio_pbar.empty()
     for w in res.warnings:
         md(ui.note("warn", w))
     if res.position is None:

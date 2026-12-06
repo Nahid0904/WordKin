@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from . import families
 from .lexicon import Lexicon
@@ -143,12 +143,18 @@ def exclude_target(base: str, relatives, affix: str):
     return kept, dropped
 
 
-def scan_affix(lex: Lexicon, affix: str, feature: str, max_rows: int = 5000, wikt=None, morphy=None, celex=None) -> List[Row]:
+def scan_affix(lex: Lexicon, affix: str, feature: str, max_rows: int = 5000, wikt=None, morphy=None, celex=None,
+               progress: Optional[Callable[[float, str], None]] = None) -> List[Row]:
     affix = affix.lower().strip()
     if not affix:
         raise ValueError("Affix is empty.")
     rows: List[Row] = []
-    for d in sorted(lex.entries):
+    words = sorted(lex.entries)
+    total = max(1, len(words))
+    step = max(250, total // 40)
+    for idx, d in enumerate(words):
+        if progress and idx % step == 0:
+            progress(idx / total, f"Scanning -{affix} ({len(rows)} matches)")
         if not d.endswith(affix) or d == affix:
             continue
         chosen = choose_base(d, affix, lex, wikt, morphy=morphy, celex=celex)
@@ -181,6 +187,8 @@ def scan_affix(lex: Lexicon, affix: str, feature: str, max_rows: int = 5000, wik
         rows.append(Row(d, base, bv, dv, n_new, remote, split, outcome, amb, evidence, src))
         if len(rows) >= max_rows:
             break
+    if progress:
+        progress(1.0, f"Scanned -{affix} ({len(rows)} matches)")
     return rows
 
 

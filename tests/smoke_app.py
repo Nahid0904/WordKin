@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LOG = []
-OVERRIDES = {"lookup": "illustrative", "fam_base": "remedy", "runcmp": True, "consent": True, "savelog": True}
+OVERRIDES = {"lookup": "illustrative", "fam_base": "remedy", "runcmp": True, "rundisc": True, "consent": True, "savelog": True}
 
 
 class Stub:

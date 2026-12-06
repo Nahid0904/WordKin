@@ -87,6 +87,16 @@ class TestOOVAndSilentOffline(unittest.TestCase):
         self.assertIn("LUS", st_html)
         self.assertIn("most likely", st_html)
 
+    def test_progress_bar_and_scan_callbacks(self):
+        bar = ui.progress_bar(0.42, "Scanning -able", "50 matches")
+        self.assertIn("42%", bar)
+        self.assertIn("width:42.0%", bar)
+        self.assertIn("Scanning -able", bar)
+        seen = []
+        lex = lexicon.sample_lexicon()
+        discovery.scan_affix(lex, "able", "stress_from_left", progress=lambda f, m: seen.append(f))
+        self.assertTrue(seen and seen[-1] == 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()
