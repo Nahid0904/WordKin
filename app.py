@@ -1030,6 +1030,8 @@ def tab_audio():
             "syllable": "Syllable", "energy_db": "Loudness (dB)", "duration_s": "Length (s)", "f0_hz": "Pitch (Hz)"
         })
         if len(sdf):
+            min_db = float(sdf["Loudness (dB)"].min())
+            sdf["Relative Loudness (+dB)"] = (sdf["Loudness (dB)"] - min_db + 1.0).round(1)
             sdf["Part"] = [
                 f"{int(s)}: {syl_parts[int(s) - 1]}" if 1 <= int(s) <= len(syl_parts) else f"Syl {int(s)}"
                 for s in sdf["Syllable"]
@@ -1037,10 +1039,19 @@ def tab_audio():
             ch = (alt.Chart(sdf)
                   .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#F0A202")
                   .encode(x=alt.X("Part:N", sort=None, title="Syllable"),
-                          y=alt.Y("Loudness (dB):Q"),
+                          y=alt.Y("Relative Loudness (+dB):Q", title="Relative Loudness (+dB)"),
                           tooltip=["Part", "Loudness (dB)", "Length (s)", "Pitch (Hz)"])
                   .properties(height=180))
             st.altair_chart(ch, use_container_width=True)
+
+    if not matched:
+        alt_pos = lex.feature_set(word_for_syl, FEATURE) if word_for_syl in lex else set()
+        reasons = audio.explain_difference(res, top_pred, word=word_for_syl,
+                                           syl_parts=syl_parts, alt_positions=alt_pos)
+        if reasons:
+            st.markdown("#### Why might this difference happen?")
+            for title, detail in reasons:
+                md(f'<div class="vbx-meaning-card"><b>{ui.esc(title)}:</b> {ui.esc(detail)}</div>')
 
     with st.expander("Acoustic measurements & session log"):
         st.dataframe(sdf.round(2), hide_index=True)

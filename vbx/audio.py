@@ -197,3 +197,66 @@ def transcribe_wav_bytes(data: bytes) -> Optional[str]:
         return words[0] if words else None
     except Exception:  # noqa: BLE001
         return None
+
+
+def explain_difference(res: StressResult, expected_pos: Optional[int], word: str = "",
+                       syl_parts: Optional[List[str]] = None,
+                       alt_positions: Optional[set] = None) -> List[Tuple[str, str]]:
+    """Return evidence-based reasons why spoken stress differed from expected stress."""
+    if res.position is None or expected_pos is None or res.position == expected_pos:
+        return []
+
+    def _lbl(pos: int) -> str:
+        if syl_parts and 1 <= pos <= len(syl_parts):
+            return f"Syllable {pos} (\"{syl_parts[pos - 1].upper()}\")"
+        return f"Syllable {pos}"
+
+    det_lbl, exp_lbl = _lbl(res.position), _lbl(expected_pos)
+    reasons: List[Tuple[str, str]] = []
+
+    if alt_positions and res.position in alt_positions:
+        reasons.append((
+            "Dictionary variant",
+            f"The dictionary also records an alternate pronunciation of '{word}' with primary stress on {det_lbl}.",
+        ))
+
+    by_syl = {int(r["syllable"]): r for r in res.syllables}
+    det_r, exp_r = by_syl.get(res.position), by_syl.get(expected_pos)
+    if det_r and exp_r:
+        cues = []
+        de = det_r["energy_db"] - exp_r["energy_db"]
+        if de > 2.0:
+            cues.append(f"{de:.1f} dB louder")
+        dd = det_r["duration_s"] - exp_r["duration_s"]
+        if dd > 0.03:
+            cues.append(f"{dd:.2f} s longer")
+        if det_r.get("f0_hz") and exp_r.get("f0_hz"):
+            df0 = det_r["f0_hz"] - exp_r["f0_hz"]
+            if df0 > 8.0:
+                cues.append(f"{df0:.0f} Hz higher pitch")
+        if cues:
+            reasons.append((
+                "Measured voice cues",
+                f"In your recording, {det_lbl} scored higher than {exp_lbl} because it was " + ", ".join(cues) + ".",
+            ))
+        if de > 10.0 and res.position < expected_pos:
+            reasons.append((
+                "Volume drop / trailing off",
+                f"Volume dropped sharply ({de:.1f} dB) toward the end of the word, making {exp_lbl} much quieter than the opening.",
+            ))
+
+    if any("energy peaks" in w for w in res.warnings):
+        reasons.append((
+            "Syllable boundary estimate",
+            "Automatic peak detection did not find clean energy valleys between every syllable, so syllable boundaries were approximated.",
+        ))
+
+    reasons.append((
+        "Accent & English variety",
+        "The baseline dictionary uses General American English. Speakers of Indian English, British English, or other regional accents often stress different syllables (for example, initial stress on greetings or borrowed words).",
+    ))
+    reasons.append((
+        "Tone, emotion & emphasis",
+        "Speaking style changes stress: a firm greeting, exclamation, or falling tone emphasizes earlier syllables, while surprise or a rising question tone lifts later syllables.",
+    ))
+    return reasons

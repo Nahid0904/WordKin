@@ -97,6 +97,23 @@ class TestOOVAndSilentOffline(unittest.TestCase):
         discovery.scan_affix(lex, "able", "stress_from_left", progress=lambda f, m: seen.append(f))
         self.assertTrue(seen and seen[-1] == 1.0)
 
+    def test_explain_difference_uses_measured_cues(self):
+        sr = audio.StressResult(
+            position=1,
+            syllables=[
+                {"syllable": 1, "energy_db": -19.0, "duration_s": 0.25, "f0_hz": 160.0},
+                {"syllable": 2, "energy_db": -41.0, "duration_s": 0.18, "f0_hz": 130.0},
+            ],
+            confidence=6.0,
+        )
+        reasons = audio.explain_difference(sr, 2, word="hello", syl_parts=["hel", "lo"])
+        titles = [t for t, _ in reasons]
+        self.assertIn("Measured voice cues", titles)
+        self.assertIn("Volume drop / trailing off", titles)
+        self.assertIn("Accent & English variety", titles)
+        self.assertIn("Tone, emotion & emphasis", titles)
+        self.assertEqual(audio.explain_difference(sr, 1, word="hello"), [])
+
 
 if __name__ == "__main__":
     unittest.main()
