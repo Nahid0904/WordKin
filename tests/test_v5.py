@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from vbx import audio, celex, discovery, families, lexicon, morphynet, online, pronounce  # noqa: E402
+from vbx import audio, celex, discovery, families, lexicon, morphynet, online, pronounce, syllables, ui  # noqa: E402
 
 
 class TestMorphyNetAndCelex(unittest.TestCase):
@@ -74,6 +74,18 @@ class TestOOVAndSilentOffline(unittest.TestCase):
         self.assertEqual(discovery.decompose_word("remediable", lex, affs), ("remedy", "able"))
         self.assertEqual(discovery.decompose_word("admiration", lex, affs), ("admire", "ion"))
         self.assertIsNone(discovery.decompose_word("remedy", lex, affs))
+
+    def test_syllabify_and_equation_rendering(self):
+        self.assertEqual(syllables.syllabify_word("illustrative", 4), ["il", "lus", "tra", "tive"])
+        self.assertEqual(syllables.syllabify_word("remediable", 5), ["re", "me", "di", "a", "ble"])
+        self.assertEqual(syllables.syllabify_word("coffeeize", 3), ["cof", "fee", "ize"])
+        eq = ui.word_equation("illustrate", "ive", "illustrative", ["il", "lus", "tra", "tive"], 2)
+        self.assertIn("illustrative", eq)
+        self.assertIn("LUS", eq)
+        st_html = ui.stress_strip("illustrative", {1: 0.1, 2: 0.8, 3: 0.05, 4: 0.05}, 4, 2,
+                                  syllables=["il", "lus", "tra", "tive"])
+        self.assertIn("LUS", st_html)
+        self.assertIn("most likely", st_html)
 
 
 if __name__ == "__main__":

@@ -95,6 +95,24 @@ class Pron:
         return self.source in ("CMU", "Wiktionary IPA", "CELEX", "Dictionary IPA", "Entered by you")
 
 
+_SHARED_G2P = None
+_SHARED_G2P_FAILED = False
+
+
+def _get_shared_g2p():
+    global _SHARED_G2P, _SHARED_G2P_FAILED
+    if _SHARED_G2P_FAILED:
+        return None
+    if _SHARED_G2P is None:
+        try:
+            from g2p_en import G2p  # type: ignore
+            _SHARED_G2P = G2p()
+        except Exception:  # noqa: BLE001
+            _SHARED_G2P_FAILED = True
+            return None
+    return _SHARED_G2P
+
+
 class Pronouncer:
     def __init__(self, lex: Lexicon, wikt=None, use_g2p: bool = True, celex=None, use_online: bool = False):
         self.lex, self.wikt, self.use_g2p = lex, wikt, use_g2p
@@ -150,10 +168,12 @@ class Pronouncer:
         if not self.use_g2p or self._g2p_failed:
             return None
         try:
-            if self._g2p is None:
-                from g2p_en import G2p  # type: ignore
-                self._g2p = G2p()
-            toks = [t for t in self._g2p(w) if re.match(r"^[A-Z]+[012]?$", t)]
+            g = self._g2p or _get_shared_g2p()
+            if g is None:
+                self._g2p_failed = True
+                return None
+            self._g2p = g
+            toks = [t for t in g(w) if re.match(r"^[A-Z]+[012]?$", t)]
             d = stress_digits(toks)
             return Pron(w, d, "Predicted (g2p_en)", " ".join(toks)) if d else None
         except Exception:  # noqa: BLE001

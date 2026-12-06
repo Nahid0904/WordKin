@@ -14,48 +14,62 @@ from typing import Dict, List, Optional, Sequence
 
 CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:wght@500;600;700&display=swap');
-:root{--line:rgba(128,128,128,.32);--wash:rgba(128,128,128,.11);--wash-hi:rgba(128,128,128,.18);
+:root{--line:rgba(128,128,128,.28);--wash:rgba(128,128,128,.09);--wash-hi:rgba(128,128,128,.16);
 --primary:#3D63D6;--primary-soft:rgba(61,99,214,.14);--local:#14A39B;--local-soft:rgba(20,163,155,.16);
---remote:#7C89A6;--remote-soft:rgba(124,137,166,.16);--stress:#F0A202;--stress-soft:rgba(240,162,2,.28);--against:#D2604F;}
+--remote:#7C89A6;--remote-soft:rgba(124,137,166,.16);--stress:#F0A202;--stress-soft:rgba(240,162,2,.26);--against:#D2604F;}
 html,body,[class*="css"]{font-family:'Source Sans 3',system-ui,'Segoe UI',Roboto,sans-serif;}
-.block-container{max-width:1120px;padding-top:1.8rem;padding-bottom:4rem;}
+.block-container{max-width:1140px;padding-top:1.7rem;padding-bottom:4rem;}
 h1,h2,h3{font-family:'Source Serif 4',Georgia,serif!important;letter-spacing:-0.01em;}
-p,li,label{font-size:1.02rem;line-height:1.58;}
+p,li,label{font-size:1.01rem;line-height:1.58;}
 footer{visibility:hidden;}
-button[data-baseweb="tab"]{font-size:1.02rem;font-weight:600;padding:0.75rem 1.1rem;border-radius:10px 10px 0 0;}
-div[data-baseweb="tab-highlight"]{background-color:var(--primary)!important;height:3px!important;}
-button[kind="primary"]{background-color:var(--primary)!important;border-color:var(--primary)!important;color:#fff!important;border-radius:10px!important;}
+button[data-baseweb="tab"]{font-size:1rem;font-weight:600;padding:0.75rem 1.15rem;border-radius:10px 10px 0 0;transition:background-color .15s ease;}
+div[data-baseweb="tab-highlight"]{background-color:var(--primary)!important;height:3px!important;border-radius:3px;}
+button[kind="primary"]{background-color:var(--primary)!important;border-color:var(--primary)!important;color:#fff!important;border-radius:10px!important;font-weight:600!important;}
 [data-testid="stSidebar"]{border-right:1px solid var(--line);}
-.vbx-hero{padding:1.35rem 1.6rem 1.4rem 1.6rem;border:1px solid var(--line);border-left:5px solid var(--primary);border-radius:16px;
-background:linear-gradient(125deg,var(--primary-soft) 0%,var(--local-soft) 55%,var(--wash) 100%);margin-bottom:1.3rem;}
-.vbx-hero h1{font-size:2.45rem;margin:0 0 .35rem 0;font-weight:700;letter-spacing:-0.02em;}
-.vbx-hero p{opacity:.82;font-size:1.1rem;max-width:64ch;margin:0;}
+.vbx-hero{padding:1.4rem 1.7rem;border:1px solid var(--line);border-left:5px solid var(--primary);border-radius:18px;
+background:linear-gradient(125deg,var(--primary-soft) 0%,var(--local-soft) 58%,var(--wash) 100%);margin-bottom:1.3rem;}
+.vbx-hero h1{font-size:2.5rem;margin:0 0 .35rem 0;font-weight:700;letter-spacing:-0.025em;}
+.vbx-hero p{opacity:.84;font-size:1.08rem;max-width:64ch;margin:0;}
 .vbx-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin:.8rem 0 1.2rem 0;}
-.vbx-kpi{border:1px solid var(--line);border-radius:14px;padding:.9rem 1.05rem;background:var(--wash);}
-.vbx-kpi .kval{font-family:'Source Serif 4',Georgia,serif;font-size:1.55rem;font-weight:700;line-height:1.15;}
-.vbx-kpi .klbl{font-size:.88rem;opacity:.75;margin-top:.22rem;}
-.vbx-card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:.8rem 0 1.3rem 0;}
-.vbx-card{border:1px solid var(--line);border-top:3px solid var(--primary);border-radius:14px;padding:1rem 1.15rem;background:var(--wash);
+.vbx-kpi{border:1px solid var(--line);border-radius:14px;padding:.9rem 1.05rem;background:var(--wash);
+box-shadow:0 2px 8px rgba(0,0,0,.03);}
+.vbx-kpi .kval{font-family:'Source Serif 4',Georgia,serif;font-size:1.5rem;font-weight:700;line-height:1.15;}
+.vbx-kpi .klbl{font-size:.86rem;opacity:.74;margin-top:.22rem;}
+.vbx-card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:.8rem 0 1.35rem 0;}
+.vbx-card{border:1px solid var(--line);border-top:3px solid var(--primary);border-radius:14px;padding:1.05rem 1.15rem;background:var(--wash);
 transition:transform .16s ease,border-color .16s ease;}
 .vbx-card:hover{transform:translateY(-2px);border-color:var(--local);}
-.vbx-card .cicon{display:inline-block;font-size:.76rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
-padding:2px 8px;border-radius:999px;background:var(--primary-soft);color:var(--primary);margin-bottom:.5rem;}
-.vbx-card .ctitle{font-family:'Source Serif 4',Georgia,serif;font-size:1.12rem;font-weight:600;margin-bottom:.25rem;}
-.vbx-card .cdesc{font-size:.94rem;opacity:.78;line-height:1.45;}
+.vbx-card .cicon{display:inline-block;font-size:.74rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+padding:2px 9px;border-radius:999px;background:var(--primary-soft);color:var(--primary);margin-bottom:.5rem;}
+.vbx-card .ctitle{font-family:'Source Serif 4',Georgia,serif;font-size:1.14rem;font-weight:600;margin-bottom:.25rem;}
+.vbx-card .cdesc{font-size:.93rem;opacity:.78;line-height:1.45;}
+.vbx-eq{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:.85rem 1.1rem;border:1px solid var(--line);
+border-radius:16px;background:linear-gradient(135deg,var(--wash) 0%,var(--primary-soft) 100%);margin:.5rem 0 1rem 0;}
+.vbx-eq .eq-part{padding:.38rem .8rem;border-radius:10px;border:1.5px solid var(--local);background:var(--local-soft);font-weight:600;font-size:1.05rem;}
+.vbx-eq .eq-aff{padding:.38rem .8rem;border-radius:10px;border:1.5px solid var(--primary);background:var(--primary-soft);font-weight:600;font-size:1.05rem;}
+.vbx-eq .eq-op{font-size:1.25rem;font-weight:700;opacity:.6;}
+.vbx-eq .eq-res{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:.32rem .75rem;border-radius:12px;
+border:2px solid var(--stress);background:var(--wash);}
+.vbx-eq .eq-word{font-family:'Source Serif 4',Georgia,serif;font-size:1.2rem;font-weight:700;margin-right:6px;}
+.vbx-syl-pill{display:inline-flex;flex-direction:column;align-items:center;padding:2px 8px;border-radius:8px;
+border:1px solid var(--line);background:var(--wash);font-size:.9rem;line-height:1.15;}
+.vbx-syl-pill.hit{border-color:var(--stress);background:var(--stress-soft);font-weight:700;}
+.vbx-syl-pill small{font-size:.68rem;opacity:.72;font-weight:400;}
 .vbx-strip-wrap{margin:.4rem 0 1rem 0;}
-.vbx-strip-label{font-family:'Source Serif 4',Georgia,serif;font-size:1.2rem;font-weight:600;margin-bottom:.5rem;}
+.vbx-strip-label{font-family:'Source Serif 4',Georgia,serif;font-size:1.16rem;font-weight:600;margin-bottom:.5rem;}
 .vbx-strip{display:flex;flex-wrap:wrap;gap:10px;}
-.vbx-tile{position:relative;width:96px;height:112px;border:1.5px solid var(--line);border-radius:14px;
+.vbx-tile{position:relative;min-width:96px;padding:0 8px;height:122px;border:1.5px solid var(--line);border-radius:14px;
 overflow:hidden;text-align:center;background:var(--wash);}
-.vbx-tile .fill{position:absolute;left:0;right:0;bottom:0;background:rgba(128,128,128,.24);}
-.vbx-tile.top{border-color:var(--stress);border-width:2.5px;box-shadow:0 4px 14px rgba(240,162,2,.18);}
+.vbx-tile .fill{position:absolute;left:0;right:0;bottom:0;background:rgba(128,128,128,.22);}
+.vbx-tile.top{border-color:var(--stress);border-width:2.5px;box-shadow:0 4px 16px rgba(240,162,2,.2);}
 .vbx-tile.top .fill{background:var(--stress-soft);}
-.vbx-tile .txt{position:relative;padding-top:12px;}
-.vbx-tile .pct{font-size:1.55rem;font-weight:700;line-height:1.1;}
-.vbx-tile .sub{font-size:.82rem;opacity:.76;margin-top:4px;}
-.vbx-tile .tag{position:absolute;left:0;right:0;bottom:7px;font-size:.78rem;font-weight:700;}
+.vbx-tile .txt{position:relative;padding-top:10px;}
+.vbx-tile .syl{font-family:'Source Serif 4',Georgia,serif;font-size:1.18rem;font-weight:700;line-height:1.15;margin-bottom:2px;}
+.vbx-tile .pct{font-size:1.35rem;font-weight:700;line-height:1.1;}
+.vbx-tile .sub{font-size:.78rem;opacity:.76;margin-top:3px;}
+.vbx-tile .tag{position:absolute;left:0;right:0;bottom:6px;font-size:.74rem;font-weight:700;}
 .vbx-tile.dim{background:var(--wash);border-style:dashed;}
-.vbx-legend{display:flex;gap:18px;flex-wrap:wrap;font-size:.92rem;opacity:.82;margin:.2rem 0 1rem 0;}
+.vbx-legend{display:flex;gap:18px;flex-wrap:wrap;font-size:.9rem;opacity:.82;margin:.2rem 0 1rem 0;}
 .vbx-legend i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:-1px;}
 .vbx-note{border-left:4px solid var(--primary);background:var(--wash);padding:.75rem 1rem;border-radius:8px;margin:.6rem 0 1rem 0;}
 .vbx-note b{display:block;margin-bottom:.15rem;}
@@ -72,8 +86,8 @@ border:1.5px solid var(--line);background:var(--wash);}
 display:flex;align-items:center;justify-content:center;}
 .vbx-step .t{font-family:'Source Serif 4',Georgia,serif;font-size:1.25rem;font-weight:600;line-height:1.2;}
 .vbx-step .h{opacity:.74;font-size:.96rem;margin-top:2px;}
-.vbx-headline{font-family:'Source Serif 4',Georgia,serif;font-size:1.55rem;font-weight:600;line-height:1.3;margin:.2rem 0 .3rem 0;}
-.vbx-sub{opacity:.75;margin-bottom:.8rem;}
+.vbx-headline{font-family:'Source Serif 4',Georgia,serif;font-size:1.55rem;font-weight:600;line-height:1.3;margin:.2rem 0 .35rem 0;}
+.vbx-sub{opacity:.76;margin-bottom:.8rem;}
 .vbx-status{display:flex;gap:10px;align-items:flex-start;margin:.35rem 0;font-size:.92rem;line-height:1.35;}
 .vbx-status i{flex:0 0 10px;height:10px;border-radius:50%;margin-top:5px;}
 .vbx-status i.ok{background:#1C9C63;} .vbx-status i.warn{background:#E0A100;} .vbx-status i.off{background:#8793AD;}
@@ -88,8 +102,8 @@ padding:1px 8px;border-radius:999px;margin-left:6px;}
 .vbx-path .node{border:1.5px solid var(--line);border-radius:12px;padding:.45rem .8rem;background:var(--wash);}
 .vbx-path .node small{display:block;opacity:.72;font-size:.78rem;}
 .vbx-path .sep{opacity:.6;font-size:1.2rem;}
-.vbx-verdict{border:1.5px solid var(--primary);border-radius:14px;padding:1rem 1.2rem;margin:.6rem 0 1rem 0;background:var(--primary-soft);}
-.vbx-verdict .big{font-family:'Source Serif 4',Georgia,serif;font-size:1.35rem;font-weight:600;margin-bottom:.2rem;}
+.vbx-verdict{border:1.5px solid var(--primary);border-radius:14px;padding:1rem 1.25rem;margin:.6rem 0 1rem 0;background:var(--primary-soft);}
+.vbx-verdict .big{font-family:'Source Serif 4',Georgia,serif;font-size:1.32rem;font-weight:600;margin-bottom:.2rem;}
 .vbx-meanings{margin:.2rem 0 .8rem 0;padding-left:1.3rem;}
 .vbx-meanings li{margin:.25rem 0;}
 .vbx-pos{display:inline-block;font-size:.82rem;font-weight:600;text-transform:uppercase;letter-spacing:.04em;
@@ -102,9 +116,9 @@ padding:.16rem .6rem;border-radius:999px;background:var(--primary-soft);border:1
 .vbx-piece.aff{border-color:var(--primary);background:var(--primary-soft);}
 .vbx-piece b{display:block;font-size:1.05rem;}
 .vbx-piece small{display:block;font-size:.8rem;opacity:.78;}
-.vbx-svg-box{border:1px solid var(--line);border-radius:16px;padding:.7rem;background:var(--wash);margin:.5rem 0 1rem 0;overflow-x:auto;}
+.vbx-svg-box{border:1px solid var(--line);border-radius:16px;padding:.75rem;background:var(--wash);margin:.5rem 0 1rem 0;overflow-x:auto;}
 .vbx-svg-box svg{display:block;max-width:100%;height:auto;margin:0 auto;}
-@media (max-width:640px){.vbx-power{grid-template-columns:1fr;}.vbx-tile{width:76px;}}
+@media (max-width:640px){.vbx-power{grid-template-columns:1fr;}.vbx-tile{min-width:78px;}}
 """
 
 
@@ -126,13 +140,36 @@ def kpi_row(items: Sequence[tuple]) -> str:
 
 
 def feature_cards(items: Sequence[tuple]) -> str:
-    """items: (icon, title, desc)."""
+    """items: (badge, title, desc)."""
     cards = "".join(
         f'<div class="vbx-card"><div class="cicon">{esc(ic)}</div>'
         f'<div class="ctitle">{esc(t)}</div><div class="cdesc">{esc(d)}</div></div>'
         for ic, t, d in items
     )
     return f'<div class="vbx-card-grid">{cards}</div>'
+
+
+def word_equation(base: str, affix: str, combined: str, syl_parts: Optional[Sequence[str]] = None,
+                  stress_idx: Optional[int] = None) -> str:
+    """Visual equation: base + -affix = combined (with split syllables and stressed highlight)."""
+    pills = ""
+    if syl_parts:
+        items = []
+        for i, s in enumerate(syl_parts, 1):
+            hit = (i == stress_idx)
+            cls = "vbx-syl-pill hit" if hit else "vbx-syl-pill"
+            txt = s.upper() if hit else s
+            items.append(f'<span class="{cls}"><span>{esc(txt)}</span><small>syl {i}</small></span>')
+        pills = "".join(items)
+    return (
+        f'<div class="vbx-eq">'
+        f'<span class="eq-part">{esc(base)}</span>'
+        f'<span class="eq-op">+</span>'
+        f'<span class="eq-aff">-{esc(affix)}</span>'
+        f'<span class="eq-op">=</span>'
+        f'<div class="vbx-eq-res eq-res"><span class="eq-word">{esc(combined)}</span>{pills}</div>'
+        f'</div>'
+    )
 
 
 def legend() -> str:
@@ -142,24 +179,31 @@ def legend() -> str:
             '<span><i style="background:var(--stress)"></i>stressed syllable</span></div>')
 
 
-def stress_strip(label: str, probs: Dict[int, float], n_syllables: int, top: Optional[int]) -> str:
-    """One tile per syllable; the tile fills to the probability that it carries the stress."""
+def stress_strip(label: str, probs: Dict[int, float], n_syllables: int, top: Optional[int],
+                 syllables: Optional[Sequence[str]] = None) -> str:
+    """One tile per syllable; shows syllable chunk, probability fill, and winner tag."""
     tiles = []
     for k in range(1, max(1, n_syllables) + 1):
         p = probs.get(k)
+        chunk = syllables[k - 1] if (syllables and k - 1 < len(syllables)) else ""
         if p is None:
-            tiles.append(f'<div class="vbx-tile dim"><div class="txt"><div class="pct">-</div>'
+            syl_html = f'<div class="syl">{esc(chunk)}</div>' if chunk else ""
+            tiles.append(f'<div class="vbx-tile dim"><div class="txt">{syl_html}<div class="pct">-</div>'
                          f'<div class="sub">syllable {k}</div></div></div>')
             continue
         cls = "vbx-tile top" if k == top else "vbx-tile"
         tag = '<div class="tag">most likely</div>' if k == top else ""
+        syl_disp = chunk.upper() if (chunk and k == top) else chunk
+        syl_html = f'<div class="syl">{esc(syl_disp)}</div>' if chunk else ""
         tiles.append(f'<div class="{cls}"><div class="fill" style="height:{p * 100:.0f}%"></div>'
-                     f'<div class="txt"><div class="pct">{p:.0%}</div><div class="sub">syllable {k}</div></div>{tag}</div>')
+                     f'<div class="txt">{syl_html}<div class="pct">{p:.0%}</div>'
+                     f'<div class="sub">syllable {k}</div></div>{tag}</div>')
     return (f'<div class="vbx-strip-wrap"><div class="vbx-strip-label">{esc(label)}</div>'
             f'<div class="vbx-strip">{"".join(tiles)}</div></div>')
 
 
-def stress_pattern(digits: Sequence[int], label: str = "") -> str:
+def stress_pattern(digits: Sequence[int], label: str = "",
+                   syllables: Optional[Sequence[str]] = None) -> str:
     """Tiles for a known pronunciation: 1 = main stress, 2 = secondary, 0 = none."""
     names = {1: "LOUDEST", 2: "medium", 0: "soft"}
     tiles = []
@@ -167,43 +211,57 @@ def stress_pattern(digits: Sequence[int], label: str = "") -> str:
         h = {1: 100, 2: 48, 0: 12}.get(d, 0)
         cls = "vbx-tile top" if d == 1 else "vbx-tile"
         tag = '<div class="tag">stressed</div>' if d == 1 else ""
+        chunk = syllables[k - 1] if (syllables and k - 1 < len(syllables)) else ""
+        syl_disp = chunk.upper() if (chunk and d == 1) else chunk
+        syl_html = f'<div class="syl">{esc(syl_disp)}</div>' if chunk else ""
+        pct_or_idx = f"syl {k}" if chunk else str(k)
         tiles.append(f'<div class="{cls}"><div class="fill" style="height:{h}%"></div>'
-                     f'<div class="txt"><div class="pct">{k}</div><div class="sub">{names.get(d, "?")}</div></div>{tag}</div>')
+                     f'<div class="txt">{syl_html}<div class="pct">{pct_or_idx}</div>'
+                     f'<div class="sub">{names.get(d, "?")}</div></div>{tag}</div>')
     head = f'<div class="vbx-strip-label">{esc(label)}</div>' if label else ""
     return f'<div class="vbx-strip-wrap">{head}<div class="vbx-strip">{"".join(tiles)}</div></div>'
 
 
-def stress_wave_svg(digits: Sequence[int], word: str = "") -> str:
-    """Clean SVG rhythm/stress contour diagram for a pronunciation."""
+def stress_wave_svg(digits: Sequence[int], word: str = "",
+                    syllables: Optional[Sequence[str]] = None) -> str:
+    """Clean SVG rhythm/stress contour diagram with gradient fill and syllable labels."""
     if not digits:
         return ""
     n = len(digits)
-    w = max(360, min(760, n * 110 + 80))
-    h = 135
-    pad_x = 55
+    w = max(380, min(780, n * 108 + 90))
+    h = 152
+    pad_x = 58
     step_x = (w - 2 * pad_x) / max(1, n - 1) if n > 1 else 0
     xs = [w / 2] if n == 1 else [pad_x + i * step_x for i in range(n)]
-    ys = [{1: 30, 2: 68, 0: 96}.get(d, 96) for d in digits]
+    ys = [{1: 36, 2: 72, 0: 102}.get(d, 102) for d in digits]
 
     path_d = f"M {xs[0]:.1f} {ys[0]:.1f}"
     for i in range(1, n):
         cx = (xs[i - 1] + xs[i]) / 2
         path_d += f" C {cx:.1f} {ys[i - 1]:.1f}, {cx:.1f} {ys[i]:.1f}, {xs[i]:.1f} {ys[i]:.1f}"
+    area_d = path_d + f" L {xs[-1]:.1f} 116 L {xs[0]:.1f} 116 Z"
 
     nodes = []
     for i, (x, y, d) in enumerate(zip(xs, ys, digits), 1):
         r = 16 if d == 1 else (12 if d == 2 else 9)
         fill = "#F0A202" if d == 1 else ("#3D63D6" if d == 2 else "#8793AD")
-        lbl = "MAIN" if d == 1 else ("2nd" if d == 2 else "soft")
+        chunk = syllables[i - 1] if (syllables and i - 1 < len(syllables)) else f"syl {i}"
+        lbl = chunk.upper() if d == 1 else chunk
+        glow = f'<circle cx="{x:.1f}" cy="{y:.1f}" r="23" fill="rgba(240,162,2,0.22)"/>' if d == 1 else ""
         nodes.append(
-            f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{x:.1f}" y2="108" stroke="rgba(128,128,128,0.35)" stroke-dasharray="3 3"/>'
-            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="{fill}"/>'
+            f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{x:.1f}" y2="116" stroke="rgba(128,128,128,0.32)" stroke-dasharray="3 3"/>'
+            f'{glow}<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="{fill}"/>'
             f'<text x="{x:.1f}" y="{y + 4:.1f}" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">{i}</text>'
-            f'<text x="{x:.1f}" y="124" text-anchor="middle" fill="currentColor" opacity="0.78" font-size="11">{lbl}</text>'
+            f'<text x="{x:.1f}" y="136" text-anchor="middle" fill="currentColor" opacity="0.9" font-size="13" font-weight="{"700" if d == 1 else "600"}">{esc(lbl)}</text>'
         )
     title = f'<text x="14" y="18" fill="currentColor" opacity="0.72" font-size="12" font-weight="600">Syllable Rhythm Curve — {esc(word)}</text>' if word else ""
-    svg = (f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg">'
-           f'{title}<path d="{path_d}" fill="none" stroke="#F0A202" stroke-width="3" stroke-linecap="round"/>'
+    defs = ('<defs><linearGradient id="waveGrad" x1="0" y1="0" x2="0" y2="1">'
+            '<stop offset="0%" stop-color="#F0A202" stop-opacity="0.28"/>'
+            '<stop offset="100%" stop-color="#F0A202" stop-opacity="0.02"/>'
+            '</linearGradient></defs>')
+    svg = (f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg">{defs}{title}'
+           f'<path d="{area_d}" fill="url(#waveGrad)"/>'
+           f'<path d="{path_d}" fill="none" stroke="#F0A202" stroke-width="3" stroke-linecap="round"/>'
            f'{"".join(nodes)}</svg>')
     return f'<div class="vbx-svg-box">{svg}</div>'
 
@@ -228,16 +286,14 @@ def morpheme_blocks(parts: Sequence[dict], result_word: str = "") -> str:
     return f'<div class="vbx-puzzle">{"".join(blocks)}</div>'
 
 
-def voting_graph_svg(target_label: str, top_syl: int, voters: Sequence[dict]) -> str:
-    """Crisp, theme-agnostic SVG diagram showing relatives voting on the new word.
-
-    voters: list of {word, kind ('local'|'remote'), value (int), weight (float)}.
-    """
+def voting_graph_svg(target_label: str, top_syl: int, voters: Sequence[dict],
+                     target_word: str = "", stress_syl_text: str = "") -> str:
+    """Crisp, theme-agnostic SVG diagram showing relatives voting on the new word."""
     items = list(voters)[:10]
     n = len(items)
-    w = 780
-    h = max(240, n * 44 + 60)
-    tx, ty = 585, h / 2
+    w = 800
+    h = max(250, n * 44 + 64)
+    tx, ty = 590, h / 2
 
     edges, nodes = [], []
     for i, v in enumerate(items):
@@ -246,27 +302,34 @@ def voting_graph_svg(target_label: str, top_syl: int, voters: Sequence[dict]) ->
         is_local = v.get("kind") == "local"
         matches = (v.get("value") == top_syl)
         stroke = "#14A39B" if is_local else ("#F0A202" if matches else "#8793AD")
-        sw = max(1.5, min(5.5, 1.5 + float(v.get("weight", 0.6)) * 2.2))
-        mx = (x + 85 + tx - 95) / 2
+        sw = max(1.6, min(5.2, 1.5 + float(v.get("weight", 0.6)) * 2.1))
+        mx = (x + 100 + tx - 110) / 2
         edges.append(
-            f'<path d="M {x + 85} {y:.1f} C {mx:.1f} {y:.1f}, {mx:.1f} {ty:.1f}, {tx - 95} {ty:.1f}" '
-            f'fill="none" stroke="{stroke}" stroke-width="{sw:.1f}" opacity="0.72"/>'
+            f'<path d="M {x + 100} {y:.1f} C {mx:.1f} {y:.1f}, {mx:.1f} {ty:.1f}, {tx - 115} {ty:.1f}" '
+            f'fill="none" stroke="{stroke}" stroke-width="{sw:.1f}" opacity="0.72" marker-end="url(#vbxArrow)"/>'
         )
-        pill_fill = "rgba(20,163,155,0.22)" if is_local else "rgba(128,128,128,0.16)"
+        pill_fill = "rgba(20,163,155,0.2)" if is_local else "rgba(128,128,128,0.14)"
+        role = "BASE" if is_local else "COUSIN"
         nodes.append(
-            f'<rect x="20" y="{y - 16:.1f}" width="200" height="32" rx="16" fill="{pill_fill}" stroke="{stroke}" stroke-width="1.8"/>'
-            f'<text x="34" y="{y + 4:.1f}" fill="currentColor" font-size="13" font-weight="600">{esc(v["word"][:16])}</text>'
-            f'<text x="206" y="{y + 4:.1f}" text-anchor="end" fill="{stroke}" font-size="11.5" font-weight="700">syl {esc(v.get("value", "?"))}</text>'
+            f'<rect x="16" y="{y - 17:.1f}" width="220" height="34" rx="17" fill="{pill_fill}" stroke="{stroke}" stroke-width="1.8"/>'
+            f'<text x="30" y="{y + 4:.1f}" fill="currentColor" font-size="13" font-weight="600">{esc(v["word"][:15])}</text>'
+            f'<text x="224" y="{y + 4:.1f}" text-anchor="end" fill="{stroke}" font-size="11" font-weight="700">{role} · syl {esc(v.get("value", "?"))}</text>'
         )
 
+    main_title = target_word or target_label
+    sub_eq = target_label if target_word and target_word != target_label else ""
+    syl_note = f"Syl {top_syl}: {stress_syl_text.upper()}" if stress_syl_text else f"Likely: Syllable {top_syl}"
     target_box = (
-        f'<rect x="{tx - 95}" y="{ty - 36:.1f}" width="190" height="72" rx="18" '
-        f'fill="rgba(240,162,2,0.24)" stroke="#F0A202" stroke-width="2.5"/>'
-        f'<text x="{tx}" y="{ty - 6:.1f}" text-anchor="middle" fill="currentColor" font-size="15" font-weight="700">{esc(target_label[:20])}</text>'
-        f'<text x="{tx}" y="{ty + 18:.1f}" text-anchor="middle" fill="#F0A202" font-size="13" font-weight="700">Likely: syllable {top_syl}</text>'
+        f'<rect x="{tx - 110}" y="{ty - 44:.1f}" width="220" height="88" rx="20" '
+        f'fill="rgba(240,162,2,0.22)" stroke="#F0A202" stroke-width="2.5"/>'
+        f'<text x="{tx}" y="{ty - 12:.1f}" text-anchor="middle" fill="currentColor" font-size="16" font-weight="700">{esc(main_title[:21])}</text>'
+        f'<text x="{tx}" y="{ty + 8:.1f}" text-anchor="middle" fill="currentColor" opacity="0.7" font-size="11.5">{esc(sub_eq[:26])}</text>'
+        f'<text x="{tx}" y="{ty + 28:.1f}" text-anchor="middle" fill="#F0A202" font-size="13" font-weight="700">{esc(syl_note)}</text>'
     )
+    defs = ('<defs><marker id="vbxArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">'
+            '<path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="rgba(128,128,128,0.6)"/></marker></defs>')
     svg = (f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg">'
-           f'{"".join(edges)}{"".join(nodes)}{target_box}</svg>')
+           f'{defs}{"".join(edges)}{"".join(nodes)}{target_box}</svg>')
     return f'<div class="vbx-svg-box">{svg}</div>'
 
 
@@ -279,20 +342,21 @@ def family_hub_svg(center_word: str, relatives: Sequence[str]) -> str:
     cx, cy = w / 2, h / 2
     rx, ry = 235, 118
     lines, nodes = [], []
+    orbit = f'<ellipse cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}" fill="none" stroke="rgba(128,128,128,0.2)" stroke-dasharray="4 4"/>'
     for i, r in enumerate(rels):
         ang = (2 * math.pi * i) / len(rels) - math.pi / 2
         nx = cx + rx * math.cos(ang)
         ny = cy + ry * math.sin(ang)
-        lines.append(f'<line x1="{cx:.1f}" y1="{cy:.1f}" x2="{nx:.1f}" y2="{ny:.1f}" stroke="rgba(128,128,128,0.45)" stroke-width="1.8"/>')
+        lines.append(f'<line x1="{cx:.1f}" y1="{cy:.1f}" x2="{nx:.1f}" y2="{ny:.1f}" stroke="rgba(128,128,128,0.42)" stroke-width="1.8"/>')
         nodes.append(
-            f'<rect x="{nx - 62:.1f}" y="{ny - 15:.1f}" width="124" height="30" rx="15" fill="rgba(61,99,214,0.14)" stroke="#7C89A6" stroke-width="1.5"/>'
+            f'<rect x="{nx - 64:.1f}" y="{ny - 15:.1f}" width="128" height="30" rx="15" fill="rgba(61,99,214,0.14)" stroke="#7C89A6" stroke-width="1.5"/>'
             f'<text x="{nx:.1f}" y="{ny + 4:.1f}" text-anchor="middle" fill="currentColor" font-size="12.5" font-weight="600">{esc(r[:15])}</text>'
         )
     hub = (
-        f'<rect x="{cx - 78:.1f}" y="{cy - 24:.1f}" width="156" height="48" rx="24" fill="rgba(20,163,155,0.24)" stroke="#14A39B" stroke-width="2.5"/>'
+        f'<rect x="{cx - 80:.1f}" y="{cy - 24:.1f}" width="160" height="48" rx="24" fill="rgba(20,163,155,0.24)" stroke="#14A39B" stroke-width="2.5"/>'
         f'<text x="{cx:.1f}" y="{cy + 5:.1f}" text-anchor="middle" fill="currentColor" font-size="15" font-weight="700">{esc(center_word[:16])}</text>'
     )
-    svg = f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg">{"".join(lines)}{"".join(nodes)}{hub}</svg>'
+    svg = f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg">{orbit}{"".join(lines)}{"".join(nodes)}{hub}</svg>'
     return f'<div class="vbx-svg-box">{svg}</div>'
 
 

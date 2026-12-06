@@ -325,10 +325,11 @@ def tab_home():
     if len(avail) < 2:
         avail = [("remedy", "able"), ("predict", "able")]
 
-    labels = [f"{b} + {a}" for b, a in avail]
+    labels = [f"{b} + {a} = {_combined_word(b, a)}" for b, a in avail]
     picked_lbl = st.radio("Try a demo case:", labels, horizontal=True, key="home_demo_pick")
     idx = labels.index(picked_lbl) if picked_lbl in labels else 0
     demo_base, demo_aff = avail[idx]
+    demo_combined = _combined_word(demo_base, demo_aff)
 
     rels, _ = discovery.exclude_target(
         demo_base,
@@ -340,18 +341,25 @@ def tab_home():
     n = (lex.n_syl(actual) if actual else None) or max(1, (pron.n_syl(demo_base) or 1) + discovery.estimate_added_syllables(demo_aff))
     try:
         pr = model.predict(bases, n, FEATURE, model.Params())
-        md(ui.verdict(f"{demo_base} + {demo_aff}: Stress lands on Syllable {pr.top} ({pr.probs[pr.top]:.0%} confidence)",
+        syl_parts = syllables.syllabify_word(demo_combined, n)
+        top_chunk = syl_parts[pr.top - 1] if 1 <= pr.top <= len(syl_parts) else f"Syl {pr.top}"
+        md(ui.word_equation(demo_base, demo_aff, demo_combined, syl_parts, pr.top))
+        md(ui.verdict(f"{demo_combined}: Stress lands on Syllable {pr.top} \"{top_chunk.upper()}\" ({pr.probs[pr.top]:.0%} confidence)",
                       reason_text(pr, pr.top)))
         c1, c2 = st.columns([3, 2], gap="large")
         with c1:
             voters = [{"word": b.word, "kind": b.kind, "value": b.value,
                        "weight": 1.0 if b.kind == "local" else 0.6} for b in bases]
-            md(ui.voting_graph_svg(f"{demo_base} + {demo_aff}", pr.top, voters))
+            md(ui.voting_graph_svg(f"{demo_base} + {demo_aff}", pr.top, voters,
+                                   target_word=demo_combined, stress_syl_text=top_chunk))
             md(ui.legend())
         with c2:
-            md(ui.stress_strip(f"{demo_base} + {demo_aff}", pr.probs, n, pr.top))
-            prob_df = pd.DataFrame([{"Syllable": f"Syl {k}", "Chance (%)": round(pr.probs.get(k, 0.0) * 100, 1)}
-                                    for k in range(1, n + 1)])
+            md(ui.stress_strip(demo_combined, pr.probs, n, pr.top, syllables=syl_parts))
+            prob_df = pd.DataFrame([
+                {"Syllable": f"{k}: {syl_parts[k - 1].upper() if k == pr.top else syl_parts[k - 1]}" if k <= len(syl_parts) else f"Syl {k}",
+                 "Chance (%)": round(pr.probs.get(k, 0.0) * 100, 1)}
+                for k in range(1, n + 1)
+            ])
             ch = (alt.Chart(prob_df)
                   .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#3D63D6")
                   .encode(x=alt.X("Syllable:N", sort=None, title=""),
@@ -395,9 +403,7 @@ def tab_lookup():
 
     p = pron.get(word)
     wn = meanings.wordnet_senses(word) if use_wordnet else None
-    has_local_etym = any(wiktionary.parse_etymology(e)["chain"] or wiktionary.parse_etymology(e)["text"]
-                         or wiktionary.parse_etymology(e)["parts"] for e in entries)
-    bg_res = online.lookup_online(word) if (not resolved or not has_local_etym) else None
+    bg_res = online.lookup_online(word) if (not resolved) else None
 
     if not p and not entries and not bg_res and not wn:
         md(ui.note("warn", f"Could not find '{word}'", "Check the spelling."))
@@ -418,8 +424,9 @@ def tab_lookup():
     with col_l:
         st.markdown("#### Sound & Rhythm")
         if p:
-            md(ui.stress_pattern(p.digits, f"{len(p.digits)} syllables"))
-            md(ui.stress_wave_svg(p.digits, word))
+            syl_parts = syllables.syllabify_word(word, len(p.digits))
+            md(ui.stress_pattern(p.digits, f"{len(p.digits)} syllables", syllables=syl_parts))
+            md(ui.stress_wave_svg(p.digits, word, syllables=syl_parts))
             pron_notice(p)
             ipas = [i for e in entries for i in e.get("ipa", [])][:3]
             if not ipas and bg_res and bg_res.get("ipa"):
@@ -529,7 +536,6 @@ def tab_family():
 
     pron_notice(bp)
     new_label = f"{base} + {affix}"
-    md(ui.headline(f"Predicting: {new_label}"))
 
     fam = families.build_family(base, lex, wikt, mode="both", known=pron.has, morphy=morphy, celex=celex)
     fam.relatives, dropped = discovery.exclude_target(base, fam.relatives, affix)
@@ -545,8 +551,8 @@ def tab_family():
                 actual, actual_pron = cand, cp
                 break
 
-    rows_end = cached_scan(affix, FEATURE, lex.source, use_wikt_scan)
-    est = syllables.estimate_added(rows_end, lex, base, affix)
+    combined_word = actual or _combined_word(base, affix)
+    est = syllables.quick_estimate_added(lex, base, affix)
     if actual and actual_pron:
         n_default = len(actual_pron.digits)
         how = f"Real word '{actual}' has {n_default} syllables ({actual_pron.source})."
@@ -585,23 +591,29 @@ def tab_family():
         return
 
     st.session_state["last_pred"] = {
-        "label": new_label, "word": actual or new_label.replace(" + ", ""),
+        "label": new_label, "word": combined_word,
         "probs": dict(pred.probs), "n_new": int(n_new),
         "feature": FEATURE, "relatives": [b.word for b in bases if b.kind == "remote"],
     }
 
-    md(ui.verdict(f"Most likely beat: Syllable {pred.top} ({pred.probs[pred.top]:.0%} confidence)",
+    syl_parts = syllables.syllabify_word(combined_word, int(n_new))
+    top_chunk = syl_parts[pred.top - 1] if 1 <= pred.top <= len(syl_parts) else f"Syl {pred.top}"
+    md(ui.word_equation(base, affix, combined_word, syl_parts, pred.top))
+    md(ui.verdict(f"{combined_word}: Most likely stress on Syllable {pred.top} \"{top_chunk.upper()}\" ({pred.probs[pred.top]:.0%} confidence)",
                   reason_text(pred, pred.top)))
     v_col, s_col = st.columns([3, 2], gap="large")
     with v_col:
         voters = [{"word": b.word, "kind": b.kind, "value": b.value,
                    "weight": params.w_local if b.kind == "local" else params.w_remote} for b in bases]
-        md(ui.voting_graph_svg(new_label, pred.top, voters))
+        md(ui.voting_graph_svg(new_label, pred.top, voters, target_word=combined_word, stress_syl_text=top_chunk))
         md(ui.legend())
     with s_col:
-        md(ui.stress_strip(new_label, pred.probs, int(n_new), pred.top))
-        prob_df = pd.DataFrame([{"Syllable": f"Syl {k}", "Probability": round(pred.probs.get(k, 0.0) * 100, 1)}
-                                for k in range(1, int(n_new) + 1)])
+        md(ui.stress_strip(combined_word, pred.probs, int(n_new), pred.top, syllables=syl_parts))
+        prob_df = pd.DataFrame([
+            {"Syllable": f"{k}: {syl_parts[k - 1].upper() if k == pred.top else syl_parts[k - 1]}" if k <= len(syl_parts) else f"Syl {k}",
+             "Probability": round(pred.probs.get(k, 0.0) * 100, 1)}
+            for k in range(1, int(n_new) + 1)
+        ])
         chart = (alt.Chart(prob_df)
                  .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#3D63D6")
                  .encode(x=alt.X("Syllable:N", sort=None, title=""),
@@ -758,16 +770,18 @@ def tab_compare():
 
 # ---------- tab: discover ----------
 def tab_discover():
-    st.session_state.setdefault("disc_typed", "able, ive")
+    st.session_state.setdefault("disc_typed", "able, ive, ion, ity")
     md(ui.headline("Pattern Finder", "See which word endings follow the starting word vs. borrowing stress from relatives."))
 
-    sugg = cached_endings(lex.source)
-    picked = st.multiselect("Popular endings", [e for e, *_ in sugg], default=[e for e, *_ in sugg[:2]],
+    picked = st.multiselect("Select endings to scan", ENDINGS, default=["able", "ive"],
                             format_func=lambda e: "-" + e)
     typed = st.text_input("Or type endings (comma-separated)", key="disc_typed")
     endings = list(dict.fromkeys([e for e in (clean_ending(t) for t in typed.split(",")) if e] + list(picked)))
     if not endings:
         md(ui.note("info", "Pick or type at least one ending"))
+        return
+    if not st.button("Scan endings", type="primary", key="rundisc"):
+        md(ui.note("info", "Ready to scan", "Click Scan endings to analyze dictionary patterns for the chosen endings."))
         return
 
     summary, all_rows = [], []
@@ -883,8 +897,11 @@ def tab_audio():
         label, probs, n_syl, top_pred, pred_source = "", {}, 0, None, ""
         relatives = []
 
+    word_for_syl = active_word or (last.get("word") if last else "") or label
+    syl_parts = syllables.syllabify_word(word_for_syl, n_syl) if n_syl else []
+
     if label:
-        md(ui.stress_strip(f"Expected stress for '{label}' ({pred_source})", probs, n_syl, top_pred))
+        md(ui.stress_strip(f"Expected stress for '{word_for_syl}' ({pred_source})", probs, n_syl, top_pred, syllables=syl_parts))
         m_text = first_meaning(active_word) if active_word else None
         if m_text:
             st.caption(f"Meaning: {m_text}")
@@ -912,26 +929,32 @@ def tab_audio():
 
     p_model = probs.get(res.position, 0.0)
     matched = (res.position == top_pred)
+    det_chunk = syl_parts[res.position - 1].upper() if 1 <= res.position <= len(syl_parts) else f"Syllable {res.position}"
+    exp_chunk = syl_parts[top_pred - 1].upper() if top_pred and 1 <= top_pred <= len(syl_parts) else f"Syllable {top_pred}"
     md(ui.verdict(
-        f"{'Match!' if matched else 'Different stress:'} You stressed Syllable {res.position} "
-        f"(Expected: Syllable {top_pred})",
-        f"WordKin gave Syllable {res.position} a {p_model:.0%} chance for '{label}' "
+        f"{'Match!' if matched else 'Different stress:'} You stressed Syllable {res.position} \"{det_chunk}\" "
+        f"(Expected: Syllable {top_pred} \"{exp_chunk}\")",
+        f"WordKin gave Syllable {res.position} a {p_model:.0%} chance for '{word_for_syl}' "
         f"(confidence margin {res.confidence:.1f}).",
     ))
 
     c_left, c_right = st.columns([1, 1], gap="large")
     with c_left:
-        md(ui.stress_strip("Your spoken stress", {res.position: 1.0}, n_syl, res.position))
+        md(ui.stress_strip("Your spoken stress", {res.position: 1.0}, n_syl, res.position, syllables=syl_parts))
     with c_right:
         sdf = pd.DataFrame(res.syllables).rename(columns={
             "syllable": "Syllable", "energy_db": "Loudness (dB)", "duration_s": "Length (s)", "f0_hz": "Pitch (Hz)"
         })
         if len(sdf):
+            sdf["Part"] = [
+                f"{int(s)}: {syl_parts[int(s) - 1]}" if 1 <= int(s) <= len(syl_parts) else f"Syl {int(s)}"
+                for s in sdf["Syllable"]
+            ]
             ch = (alt.Chart(sdf)
                   .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#F0A202")
-                  .encode(x=alt.X("Syllable:O", title="Syllable"),
+                  .encode(x=alt.X("Part:N", sort=None, title="Syllable"),
                           y=alt.Y("Loudness (dB):Q"),
-                          tooltip=["Syllable", "Loudness (dB)", "Length (s)", "Pitch (Hz)"])
+                          tooltip=["Part", "Loudness (dB)", "Length (s)", "Pitch (Hz)"])
                   .properties(height=180))
             st.altair_chart(ch, use_container_width=True)
 
