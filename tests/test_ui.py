@@ -14,8 +14,19 @@ class TestUI(unittest.TestCase):
                     ui.note("warn", evil, evil), ui.headline(evil, evil), ui.step(1, evil, evil),
                     ui.power_bars([{"word": evil, "shapley": 0.5, "flips_if_removed": True}]),
                     ui.origin_path([{"word": evil, "lang": evil}]), ui.stress_strip(evil, {1: 1.0}, 2, 1),
-                    ui.verdict(evil, evil), ui.status([("ok", evil)])):
+                    ui.verdict(evil, evil), ui.status([("ok", evil)]),
+                    ui.kpi_row([(evil, evil)]), ui.feature_cards([(evil, evil, evil)]),
+                    ui.stress_wave_svg([0, 1, 0], evil),
+                    ui.morpheme_blocks([{"text": evil, "meaning": evil}], evil),
+                    ui.voting_graph_svg(evil, 2, [{"word": evil, "kind": "local", "value": 1, "weight": 1.0}]),
+                    ui.family_hub_svg(evil, [evil + "2"])):
             self.assertNotIn("<script>", out)
+
+    def test_svg_diagrams_render(self):
+        self.assertIn("<svg", ui.stress_wave_svg([0, 1, 0], "remedy"))
+        self.assertIn("<svg", ui.voting_graph_svg("remediable", 2, [{"word": "remedy", "kind": "local", "value": 1, "weight": 1.0}]))
+        self.assertIn("<svg", ui.family_hub_svg("remedy", ["remedial", "remediable"]))
+        self.assertIn("combined word", ui.morpheme_blocks([{"text": "remedy", "meaning": "cure"}, {"text": "-al", "meaning": "adj"}], "remedial"))
 
     def test_strip_has_one_tile_per_syllable_and_one_top(self):
         h = ui.stress_strip("x", {1: 0.3, 2: 0.7}, 4, 2)
