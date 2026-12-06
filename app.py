@@ -1,5 +1,5 @@
 """WordKin: run with   streamlit run app.py"""
-import importlib.util
+import hashlib
 import random
 import sys
 import traceback
@@ -19,7 +19,7 @@ from vbx.pronounce import Pronouncer
 APP_NAME = "WordKin"
 FEATURE = "stress_from_left"      # property tracked everywhere in the UI (stress position)
 
-st.set_page_config(page_title=APP_NAME, page_icon="🔤", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title=APP_NAME, layout="wide", initial_sidebar_state="expanded")
 st.markdown(f"<style>{ui.CSS}</style>", unsafe_allow_html=True)
 
 
@@ -81,6 +81,11 @@ def cached_compare(affix, feature, lex_source, drop_amb, use_freq, max_cases, us
             "results": res, "influence": influence, "cases": cases, "fitted": fitted}
 
 
+@st.cache_data(show_spinner=False)
+def cached_transcribe(audio_hash: str, raw_bytes: bytes):
+    return audio.transcribe_wav_bytes(raw_bytes)
+
+
 def safe(fn):
     """Run a tab; show a readable message instead of crashing the whole app."""
     try:
@@ -89,20 +94,6 @@ def safe(fn):
         md(ui.note("err", "Something went wrong in this tab", str(e)))
         with st.expander("Technical details"):
             st.code(traceback.format_exc())
-
-
-def set_value(key: str, value: str) -> None:
-    st.session_state[key] = value
-
-
-def chip_buttons(prefix: str, key: str, values, caption: str, fmt=lambda v: v, need_word: bool = False) -> None:
-    values = [v for v in values if (pron.has(v) or not need_word)]
-    if not values:
-        return
-    st.caption(caption)
-    cols = st.columns(min(6, len(values)))
-    for i, v in enumerate(values[:6]):
-        cols[i].button(fmt(v), key=f"{prefix}_{i}_{v}", on_click=set_value, args=(key, v), use_container_width=True)
 
 
 def clean_ending(raw: str):
@@ -114,7 +105,13 @@ lex = get_lexicon()
 wikt = get_wikt()
 morphy = get_morphy()
 celex = get_celex()
-EXAMPLES = ["remedy", "predict", "admire", "illustrate"]
+HOME_DEMOS = [
+    ("illustrate", "ive"),
+    ("predict", "able"),
+    ("differentiate", "ion"),
+    ("recognize", "able"),
+    ("antipersonnel", "able"),
+]
 ENDINGS = [p.affix for p in config.PATTERNS.values()]
 
 # ---------- sidebar ----------
@@ -154,7 +151,7 @@ with st.sidebar:
                                       help="Adds extra definitions, examples, and synonyms.")
         use_g2p = st.checkbox("Predict stress for unlisted words", value=True,
                               help="Estimates pronunciation when a word is outside the dictionaries.")
-    st.caption("Tip: switch Light / Dark theme from the top-right menu → Settings.")
+    st.caption("Tip: switch Light / Dark theme from the top-right menu -> Settings.")
 
 zf = freq.zipf if use_freq else (lambda w: None)
 pron = Pronouncer(lex, wikt, use_g2p=use_g2p, celex=celex, use_online=True)
@@ -217,7 +214,7 @@ def render_meaning_cards(items) -> None:
         tags = f"<em>({ui.esc(', '.join(it['tags']))})</em> " if it.get("tags") else ""
         html = f'<div class="vbx-meaning-card"><b>{i}.</b> {tags}{ui.esc(it["gloss"])}'
         if it.get("example"):
-            html += f'<div class="m-ex">“{ui.esc(it["example"])}”</div>'
+            html += f'<div class="m-ex">"{ui.esc(it["example"])}"</div>'
         if it.get("synonyms"):
             html += f'<div class="m-syn">Similar: {ui.esc(", ".join(it["synonyms"]))}</div>'
         if it.get("lemma"):
@@ -229,8 +226,8 @@ def render_meaning_cards(items) -> None:
 
 # ---------- header ----------
 md(ui.hero(APP_NAME, "Type any English word — real or invented — to see its rhythm, origins, and how word families shape pronunciation."))
-tabs = st.tabs(["🏠 Home", "🔍 Word Explorer", "🧩 Build a Word",
-                "📊 Compare Models", "🔎 Pattern Finder", "🎙️ Speak & Check"])
+tabs = st.tabs(["Home", "Word Explorer", "Build a Word",
+                "Compare Models", "Pattern Finder", "Speak & Check"])
 
 
 # ---------- tab: home ----------
@@ -243,42 +240,61 @@ def tab_home():
     ]))
 
     md(ui.feature_cards([
-        ("🔍", "Explore any word", "See syllable stress as a rhythm wave, break words into puzzle pieces, and jump between relatives."),
-        ("🧩", "Invent & predict", "Combine any word + ending (even made-up ones!) and watch its relatives vote in a live diagram."),
-        ("📊", "See the data", "Interactive charts reveal when English copies a base word vs. a cousin word."),
-        ("🎙️", "Speak & check", "Say a word aloud or upload audio to compare your own stress against the prediction."),
+        ("01 · Explore", "Word Explorer", "Visualize syllable stress as a rhythm curve, break words into parts, and map their relatives."),
+        ("02 · Build", "Build a Word", "Combine any word and ending — real or invented — and watch related words vote on its stress."),
+        ("03 · Compare", "Compare Models", "Explore interactive charts showing when English copies the base word vs. its cousins."),
+        ("04 · Speak", "Speak & Check", "Say any word into your microphone to transcribe it, detect your stressed syllable, and verify."),
     ]))
 
     st.divider()
-    md(ui.headline("Interactive Demo: Watch a Word Family Vote",
-                   "Pick a word below to see how related words pull the stress of a new `-able` word."))
-    demo_word = st.radio("Try a live example:", [w for w in EXAMPLES if pron.has(w)] or [EXAMPLES[0]], horizontal=True)
-    if pron.has(demo_word):
-        rels, _ = discovery.exclude_target(
-            demo_word,
-            families.build_family(demo_word, lex, wikt, morphy=morphy, celex=celex, known=pron.has).relatives,
-            "able",
-        )
-        bases = build_bases(demo_word, rels[:8])
-        n = max(1, (pron.n_syl(demo_word) or 1) + 2)
-        try:
-            pr = model.predict(bases, n, FEATURE, model.Params())
-            c1, c2 = st.columns([3, 2], gap="large")
-            with c1:
-                voters = [{"word": b.word, "kind": b.kind, "value": b.value,
-                           "weight": 1.0 if b.kind == "local" else 0.6} for b in bases]
-                md(ui.voting_graph_svg(f"{demo_word} + able", pr.top, voters))
-            with c2:
-                md(ui.stress_strip(f"{demo_word} + able", pr.probs, n, pr.top))
-                md(ui.legend())
-                st.caption("Switch to **🧩 Build a Word** to try any word and ending you like!")
-        except ValueError:
-            pass
+    md(ui.headline("Interactive Demo: Five Words, Five Different Stress Winners",
+                   "Select any of the five examples below to see how different word families pull stress to syllables 1, 2, 3, 4, or 5."))
+
+    avail = [(b, a) for b, a in HOME_DEMOS if pron.has(b)]
+    if len(avail) < 2:
+        avail = [("remedy", "able"), ("predict", "able")]
+
+    labels = [f"{b} + {a}" for b, a in avail]
+    picked_lbl = st.radio("Try a demo case:", labels, horizontal=True, key="home_demo_pick")
+    idx = labels.index(picked_lbl) if picked_lbl in labels else 0
+    demo_base, demo_aff = avail[idx]
+
+    rels, _ = discovery.exclude_target(
+        demo_base,
+        families.build_family(demo_base, lex, wikt, morphy=morphy, celex=celex, known=pron.has).relatives,
+        demo_aff,
+    )
+    bases = build_bases(demo_base, rels[:8])
+    actual = discovery.find_derivative(demo_base, demo_aff, lex)
+    n = (lex.n_syl(actual) if actual else None) or max(1, (pron.n_syl(demo_base) or 1) + discovery.estimate_added_syllables(demo_aff))
+    try:
+        pr = model.predict(bases, n, FEATURE, model.Params())
+        md(ui.verdict(f"{demo_base} + {demo_aff}: Stress lands on Syllable {pr.top} ({pr.probs[pr.top]:.0%} confidence)",
+                      reason_text(pr, pr.top)))
+        c1, c2 = st.columns([3, 2], gap="large")
+        with c1:
+            voters = [{"word": b.word, "kind": b.kind, "value": b.value,
+                       "weight": 1.0 if b.kind == "local" else 0.6} for b in bases]
+            md(ui.voting_graph_svg(f"{demo_base} + {demo_aff}", pr.top, voters))
+            md(ui.legend())
+        with c2:
+            md(ui.stress_strip(f"{demo_base} + {demo_aff}", pr.probs, n, pr.top))
+            prob_df = pd.DataFrame([{"Syllable": f"Syl {k}", "Chance (%)": round(pr.probs.get(k, 0.0) * 100, 1)}
+                                    for k in range(1, n + 1)])
+            ch = (alt.Chart(prob_df)
+                  .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#3D63D6")
+                  .encode(x=alt.X("Syllable:N", sort=None, title=""),
+                          y=alt.Y("Chance (%):Q", scale=alt.Scale(domain=[0, 100])),
+                          tooltip=["Syllable", "Chance (%)"])
+                  .properties(height=175))
+            st.altair_chart(ch, use_container_width=True)
+    except ValueError:
+        pass
 
     with st.expander("Quick guide & plain-language glossary"):
         st.markdown(
             "- **Stress**: the loudest, clearest beat in a word, like *re-**ME**-dy*.\n"
-            "- **Starting word**: the base word you begin with (*remedy* → *remediable*).\n"
+            "- **Starting word**: the base word you begin with (*remedy* -> *remediable*).\n"
             "- **Word family**: related words sharing a root (*remedial*, *remediation*).\n"
             "- **Voting**: each relative nudges the new word toward its own stress beat.\n"
             "- **Evidence**: whether a link comes from Wiktionary/MorphyNet or a spelling pattern."
@@ -289,10 +305,10 @@ def tab_home():
 def tab_lookup():
     md(ui.headline("Word Explorer", "Type any word — common, rare, or newly invented — to see its rhythm, parts, and family."))
     st.session_state.setdefault("lookup", "")
-    chip_buttons("lk", "lookup", ["illustrative", "remediable", "predictable", "admiration", "serendipity", "unforgettable"],
-                 "Quick examples:")
-    word = st.text_input("Type a word", key="lookup", placeholder="e.g. remediable, serendipity, googleable...").strip().lower()
+    word = st.text_input("Type a word", key="lookup",
+                         placeholder="e.g. remediable, serendipity, unpredictable").strip().lower()
     if not word:
+        st.caption("Try typing words like remediable, illustrative, admiration, serendipity, or any word you invent.")
         return
     if not word.replace("-", "").replace("'", "").isalpha():
         md(ui.note("warn", "Letters only, please", "Type a single word without spaces or numbers."))
@@ -316,7 +332,7 @@ def tab_lookup():
         md(ui.note("warn", f"Could not find '{word}'", "Check the spelling."))
         sug = lex.suggest(word)
         if sug:
-            chip_buttons("sg", "lookup", sug, "Did you mean:")
+            st.caption("Did you mean: " + ", ".join(sug))
         return
 
     md(ui.headline(word))
@@ -327,7 +343,6 @@ def tab_lookup():
     rel += fam.relatives
     rel = [r for r in dict.fromkeys(r.lower() for r in rel if isinstance(r, str)) if r != word][:10]
 
-    # Visual top row: Stress contour on left, Word family hub on right
     col_l, col_r = st.columns([1, 1], gap="large")
     with col_l:
         st.markdown("#### Sound & Rhythm")
@@ -349,11 +364,10 @@ def tab_lookup():
         st.markdown("#### Word Family Network")
         if rel:
             md(ui.family_hub_svg(word, rel))
-            chip_buttons("reljump", "lookup", rel[:6], "Click any relative to jump to it:")
+            st.caption("Related words: " + ", ".join(rel))
         else:
             md(ui.note("info", "Standalone word", "No close relatives were found in the dictionary."))
 
-    # Word parts puzzle & Origin timeline
     seen = set()
     etym_shown = False
     for e in entries:
@@ -380,7 +394,6 @@ def tab_lookup():
         st.markdown("#### Where It Comes From")
         st.write(bg_res["origin"])
 
-    # Meanings
     st.markdown("#### Meanings")
     shown = False
     for r in resolved:
@@ -405,7 +418,8 @@ def tab_lookup():
 
 # ---------- tab: family ----------
 def tab_family():
-    default = next((w for w in EXAMPLES if pron.has(w)), next(iter(sorted(lex.entries))))
+    default = next((w for w in ("remedy", "predict", "admire", "illustrate") if pron.has(w)),
+                   next(iter(sorted(lex.entries))))
     st.session_state.setdefault("fam_base", default)
     st.session_state.setdefault("fam_end", "able")
     md(ui.headline("Build & Predict a New Word",
@@ -414,8 +428,8 @@ def tab_family():
     c1, c2 = st.columns(2)
     base = c1.text_input("Starting word", key="fam_base", placeholder="e.g. remedy, google, coffee").strip().lower()
     affix = clean_ending(c2.text_input("Ending", key="fam_end", help="For example: able, ive, ion, ity, ment, ize"))
-    chip_buttons("fm", "fam_base", ["remedy", "predict", "admire", "illustrate", "google", "coffee"], "Try a starting word:")
-    chip_buttons("fe", "fam_end", ENDINGS[:6], "Try an ending:", fmt=lambda v: "-" + v)
+    st.caption("Examples: remedy + able · predict + able · admire + able · illustrate + ive · google + able   |   "
+               "Common endings: -able, -ive, -ion, -ity, -al, -ment, -ize, -ous")
     if not base:
         return
     if affix is None:
@@ -428,7 +442,7 @@ def tab_family():
                    "Enter its syllable count and stressed beat below so WordKin can predict the new word."))
         sug = lex.suggest(base)
         if sug:
-            chip_buttons("fs", "fam_base", sug, "Did you mean:")
+            st.caption("Did you mean: " + ", ".join(sug))
         m1, m2, m3 = st.columns([1, 1, 1])
         mn = m1.number_input("Syllables", min_value=1, max_value=12, value=2, key="man_n")
         ms = m2.number_input("Stressed syllable", min_value=1, max_value=12, value=1, key="man_s")
@@ -497,11 +511,11 @@ def tab_family():
         return
 
     st.session_state["last_pred"] = {
-        "label": new_label, "probs": dict(pred.probs), "n_new": int(n_new),
+        "label": new_label, "word": actual or new_label.replace(" + ", ""),
+        "probs": dict(pred.probs), "n_new": int(n_new),
         "feature": FEATURE, "relatives": [b.word for b in bases if b.kind == "remote"],
     }
 
-    # Main visual showcase: Voting Diagram + Stress Strip + Probability Chart
     md(ui.verdict(f"Most likely beat: Syllable {pred.top} ({pred.probs[pred.top]:.0%} confidence)",
                   reason_text(pred, pred.top)))
     v_col, s_col = st.columns([3, 2], gap="large")
@@ -586,7 +600,7 @@ def tab_compare():
     c1, c2 = st.columns([1, 1])
     affix = clean_ending(c1.text_input("Ending to test", key="cmp_end", help="For example able, ive, ion, ity."))
     max_cases = int(c2.number_input("Sample size limit", min_value=20, max_value=2000, value=300))
-    chip_buttons("ce", "cmp_end", ENDINGS[:6], "Try an ending:", fmt=lambda v: "-" + v)
+    st.caption("Examples: -able, -ive, -ion, -ity, -al, -ment, -ize, -ous")
     if affix is None:
         md(ui.note("warn", "Check the ending", "Use letters only, for example able."))
         return
@@ -615,7 +629,6 @@ def tab_compare():
         md(ui.verdict(f"Top performer: {best['model']}",
                       f"{best['cv_accuracy']:.0%} accuracy on unseen word families (vs {base_row['cv_accuracy']:.0%} for copying the starting word)."))
 
-    # Visual accuracy chart
     plot_df = df.dropna(subset=["cv_accuracy"]).copy()
     if len(plot_df):
         plot_df["Accuracy (%)"] = (plot_df["cv_accuracy"] * 100).round(1)
@@ -727,67 +740,135 @@ def tab_discover():
 
 
 # ---------- tab: audio ----------
+def _predict_word_for_speech(word: str):
+    """Return (label, probs_dict, n_syl, top_syl, source_note) for any typed or spoken word."""
+    w = word.strip().lower()
+    p = pron.get(w)
+    if p:
+        d = p.digits
+        top = next((i for i, v in enumerate(d, 1) if v == 1), 1)
+        probs = {i: (0.85 if i == top else (0.10 if v == 2 else 0.05 / max(1, len(d) - 1)))
+                 for i, v in enumerate(d, 1)}
+        tot = sum(probs.values())
+        probs = {k: v / tot for k, v in probs.items()}
+        return w, probs, len(d), top, f"{p.source}"
+    return w, {1: 1.0}, 1, 1, "Estimated"
+
+
 def tab_audio():
     last = st.session_state.get("last_pred")
-    if not last:
-        md(ui.note("info", "First build a word in 🧩 Build a Word",
-                   "Once you predict a word there, come back here to say it aloud and compare!"))
-        return
-    md(ui.headline("Speak & Check", f"Say '{last['label']}' ({last['n_new']} syllables) and compare your stress against the prediction."))
-    md(ui.stress_strip("Model prediction", last["probs"], last["n_new"], max(last["probs"], key=last["probs"].get)))
+    md(ui.headline("Speak & Check",
+                   "Record yourself saying any English word. WordKin recognizes what you said, predicts its stress, and compares your voice."))
 
-    c1, c2 = st.columns(2)
-    speaker = c1.text_input("Speaker label", "S01", key="spk")
-    known = c2.multiselect("Related words you already know", last["relatives"], key="known")
-
-    if not st.checkbox("I consent to analyze this audio locally in this session.", key="consent"):
-        md(ui.note("info", "Tick the consent box above to unlock the microphone and uploader."))
-        return
-
-    rec = st.audio_input("Record your voice") if hasattr(st, "audio_input") else None
-    up = st.file_uploader("Or upload a 16-bit WAV file", type=["wav"], key="wavup")
+    mic_col, up_col = st.columns([1, 1], gap="large")
+    with mic_col:
+        rec = st.audio_input("Record with your microphone", key="mic_rec") if hasattr(st, "audio_input") else None
+    with up_col:
+        up = st.file_uploader("Or upload a WAV recording", type=["wav"], key="wavup")
     src = rec or up
-    if src is None:
+
+    typed_word = st.text_input(
+        "Target word (leave blank to auto-detect what you say, or type a word)",
+        value="",
+        placeholder=(f"Auto-detect from speech (or leave blank to check '{last['label']}')"
+                     if last else "Leave blank to auto-detect from your voice, or type a word"),
+        key="spk_target",
+    ).strip().lower()
+
+    heard = None
+    raw_bytes = None
+    if src is not None:
+        raw_bytes = src.getvalue()
+        h = hashlib.sha1(raw_bytes).hexdigest()
+        heard = cached_transcribe(h, raw_bytes)
+        if heard:
+            md(ui.note("ok", f"You said: \"{heard}\"",
+                       "WordKin recognized this word and updated the stress prediction below."))
+
+    active_word = typed_word or heard
+    if last and ((not typed_word and not heard) or (active_word == last.get("word"))):
+        label = last["label"]
+        probs = last["probs"]
+        n_syl = last["n_new"]
+        top_pred = max(probs, key=probs.get)
+        pred_source = "Word family model"
+        relatives = last.get("relatives", [])
+    elif active_word:
+        label, probs, n_syl, top_pred, pred_source = _predict_word_for_speech(active_word)
+        relatives = families.build_family(active_word, lex, wikt, limit=8, mode="both",
+                                          known=pron.has, morphy=morphy, celex=celex).relatives
+    else:
+        label, probs, n_syl, top_pred, pred_source = "", {}, 0, None, ""
+        relatives = []
+
+    if label:
+        md(ui.stress_strip(f"Expected stress for '{label}' ({pred_source})", probs, n_syl, top_pred))
+        m_text = first_meaning(active_word) if active_word else None
+        if m_text:
+            st.caption(f"Meaning: {m_text}")
+
+    if raw_bytes is None:
+        md(ui.note("info", "Ready to listen",
+                   "Press the microphone icon above and say a word clearly, or upload a WAV file."))
         return
 
-    x, sr = audio.read_wav_bytes(src.getvalue())
-    res = audio.detect_stress(x, sr, last["n_new"])
+    if not label:
+        md(ui.note("warn", "Could not tell which word was spoken",
+                   "Type the word you said in the box above so WordKin can check your syllable stress."))
+        return
+
+    x, sr = audio.read_wav_bytes(raw_bytes)
+    if n_syl < 2:
+        md(ui.note("info", f"'{label}' has 1 syllable", "Stress comparison applies to words with 2 or more syllables."))
+        return
+
+    res = audio.detect_stress(x, sr, n_syl)
     for w in res.warnings:
         md(ui.note("warn", w))
     if res.position is None:
         return
 
-    p_model = last["probs"].get(res.position, 0)
-    md(ui.verdict(f"Detected stress: Syllable {res.position}",
-                  f"WordKin gave syllable {res.position} a {p_model:.0%} chance (confidence margin {res.confidence:.1f})."))
-    md(ui.stress_strip("Your recording", {res.position: 1.0}, last["n_new"], res.position))
+    p_model = probs.get(res.position, 0.0)
+    matched = (res.position == top_pred)
+    md(ui.verdict(
+        f"{'Match!' if matched else 'Different stress:'} You stressed Syllable {res.position} "
+        f"(Expected: Syllable {top_pred})",
+        f"WordKin gave Syllable {res.position} a {p_model:.0%} chance for '{label}' "
+        f"(confidence margin {res.confidence:.1f}).",
+    ))
 
-    sdf = pd.DataFrame(res.syllables).rename(columns={
-        "syllable": "Syllable", "energy_db": "Loudness (dB)", "duration_s": "Length (s)", "f0_hz": "Pitch (Hz)"
-    })
-    if len(sdf):
-        ch = (alt.Chart(sdf)
-              .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#F0A202")
-              .encode(x=alt.X("Syllable:O", title="Syllable"),
-                      y=alt.Y("Loudness (dB):Q"),
-                      tooltip=["Syllable", "Loudness (dB)", "Length (s)", "Pitch (Hz)"])
-              .properties(height=180))
-        st.altair_chart(ch, use_container_width=True)
-    with st.expander("See exact measurements"):
-        st.dataframe(sdf.round(2), hide_index=True)
-
-    if st.button("Save result", key="savelog"):
-        st.session_state.setdefault("log", []).append({
-            "speaker": speaker, "word": last["label"], "detected": res.position,
-            "confidence": round(res.confidence, 2), "model_prob": round(p_model, 3),
-            "known_relatives": ";".join(known),
+    c_left, c_right = st.columns([1, 1], gap="large")
+    with c_left:
+        md(ui.stress_strip("Your spoken stress", {res.position: 1.0}, n_syl, res.position))
+    with c_right:
+        sdf = pd.DataFrame(res.syllables).rename(columns={
+            "syllable": "Syllable", "energy_db": "Loudness (dB)", "duration_s": "Length (s)", "f0_hz": "Pitch (Hz)"
         })
-    log = st.session_state.get("log", [])
-    if log:
-        ldf = pd.DataFrame(log)
-        st.dataframe(ldf, hide_index=True)
-        st.download_button("Download results (CSV)", ldf.to_csv(index=False).encode("utf-8"),
-                           "wordkin_speaker_results.csv", "text/csv")
+        if len(sdf):
+            ch = (alt.Chart(sdf)
+                  .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#F0A202")
+                  .encode(x=alt.X("Syllable:O", title="Syllable"),
+                          y=alt.Y("Loudness (dB):Q"),
+                          tooltip=["Syllable", "Loudness (dB)", "Length (s)", "Pitch (Hz)"])
+                  .properties(height=180))
+            st.altair_chart(ch, use_container_width=True)
+
+    with st.expander("Acoustic measurements & session log"):
+        st.dataframe(sdf.round(2), hide_index=True)
+        speaker = st.text_input("Speaker label", "S01", key="spk")
+        known = st.multiselect("Related words known", relatives, key="known")
+        if st.button("Save result", key="savelog"):
+            st.session_state.setdefault("log", []).append({
+                "speaker": speaker, "word": label, "heard": heard or "", "detected": res.position,
+                "expected": top_pred, "confidence": round(res.confidence, 2),
+                "model_prob": round(p_model, 3), "known_relatives": ";".join(known),
+            })
+        log = st.session_state.get("log", [])
+        if log:
+            ldf = pd.DataFrame(log)
+            st.dataframe(ldf, hide_index=True)
+            st.download_button("Download results (CSV)", ldf.to_csv(index=False).encode("utf-8"),
+                               "wordkin_speaker_results.csv", "text/csv")
 
 
 for tab, fn in zip(tabs, [tab_home, tab_lookup, tab_family, tab_compare, tab_discover, tab_audio]):

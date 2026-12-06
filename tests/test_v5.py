@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from vbx import celex, discovery, families, lexicon, morphynet, online, pronounce  # noqa: E402
+from vbx import audio, celex, discovery, families, lexicon, morphynet, online, pronounce  # noqa: E402
 
 
 class TestMorphyNetAndCelex(unittest.TestCase):
@@ -64,6 +64,9 @@ class TestOOVAndSilentOffline(unittest.TestCase):
             self.assertIsNone(online.lookup_online("anotherword"))
         online._OFFLINE_UNTIL = 0.0
         online._cached_lookup.cache_clear()
+
+    def test_transcribe_fails_silently_on_non_speech(self):
+        self.assertIsNone(audio.transcribe_wav_bytes(b"not-a-wav"))
 
 
 if __name__ == "__main__":

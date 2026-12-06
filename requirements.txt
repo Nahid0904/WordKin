@@ -3,6 +3,7 @@ pandas>=2.0
 numpy>=1.24
 cmudict>=1.0
 wordfreq>=3.0      # optional: lets common words vote louder
+SpeechRecognition>=3.10  # optional: recognizes spoken word from mic audio
 
 # Optional extras (uncomment to install):
 # nltk>=3.8        # WordNet meanings; then run: python -m nltk.downloader wordnet

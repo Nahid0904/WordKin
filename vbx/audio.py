@@ -45,6 +45,11 @@ def read_wav_bytes(data: bytes) -> Tuple[np.ndarray, int]:
         x = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
     elif width == 1:
         x = (np.frombuffer(raw, dtype="u1").astype(np.float32) - 128.0) / 128.0
+    elif width == 3:
+        b = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3)
+        vals = (b[:, 0].astype(np.int32) | (b[:, 1].astype(np.int32) << 8) | (b[:, 2].astype(np.int32) << 16))
+        vals = np.where(vals >= 0x800000, vals - 0x1000000, vals)
+        x = vals.astype(np.float32) / 8388608.0
     elif width == 4:
         x = np.frombuffer(raw, dtype="<i4").astype(np.float32) / 2147483648.0
     else:
@@ -178,3 +183,17 @@ def detect_stress(x: np.ndarray, sr: int, n_syllables: int) -> StressResult:
         res.warnings.append("Low confidence: the two strongest syllables are close. "
                             "Repeat the recording or check by ear.")
     return res
+
+
+def transcribe_wav_bytes(data: bytes) -> Optional[str]:
+    """Recognize the spoken word from WAV bytes silently when SpeechRecognition + network are available."""
+    try:
+        import speech_recognition as sr  # type: ignore
+        rec = sr.Recognizer()
+        with sr.AudioFile(io.BytesIO(data)) as src:
+            audio_data = rec.record(src)
+        text = rec.recognize_google(audio_data, language="en-US")
+        words = [w.strip(".,!?\"'").lower() for w in str(text).split() if w.strip()]
+        return words[0] if words else None
+    except Exception:  # noqa: BLE001
+        return None
