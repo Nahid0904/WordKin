@@ -440,8 +440,9 @@ def tab_home():
     actual = discovery.find_derivative(demo_base, demo_aff, lex)
     n = (lex.n_syl(actual) if actual else None) or max(1, (pron.n_syl(demo_base) or 1) + discovery.estimate_added_syllables(demo_aff))
     demo_params, demo_meta = model.load_fitted_params(demo_aff)
+    demo_hp = model.has_heavy_penult(demo_combined, demo_aff)
     try:
-        pr = model.predict(bases, n, FEATURE, demo_params)
+        pr = model.predict(bases, n, FEATURE, demo_params, heavy_penult=demo_hp)
         syl_parts = syllables.syllabify_word(demo_combined, n)
         top_chunk = syl_parts[pr.top - 1] if 1 <= pr.top <= len(syl_parts) else f"Syl {pr.top}"
         md(ui.word_equation(demo_base, demo_aff, demo_combined, syl_parts, pr.top))
@@ -812,8 +813,9 @@ def _tab_family_merge():
             st.caption(f"Compound calibration: n={comp_meta['n_cases']:,} CMU+Wiktionary noun compounds (left-stress rate {comp_meta['left_stress_rate']:.1%}, CV {comp_meta['cv_accuracy']:.0%}).")
 
     bases, _ = compose.build_merge_voters(w1, w2, n1, s1, n2, s2, chosen1, chosen2, pron, FEATURE, zf)
+    hp_flag = model.has_heavy_penult(combined_word, affix)
     try:
-        pred = model.predict(bases, int(n_new), FEATURE, params)
+        pred = model.predict(bases, int(n_new), FEATURE, params, heavy_penult=hp_flag)
     except ValueError as e:
         md(ui.note("warn", "Cannot predict yet", str(e)))
         return
@@ -945,7 +947,7 @@ def tab_family():
                                  key=f"fam_nsyl_{prefix}_{base}_{affix}_{n_default}")
         st.caption(f"{how} Family evidence: {fam.method}.")
         s1, s2, s3, s4 = st.columns(4)
-        s5, s6 = st.columns([1, 1])
+        s5, s6, s7, s8 = st.columns(4)
         pk = f"{prefix}_{affix}"
         params = model.Params(
             w_local=s1.slider("Starting word weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_local, 2))), 0.05, key=f"wl_{pk}"),
@@ -954,6 +956,9 @@ def tab_family():
             lapse=int(s4.number_input("Max unstressed gap", min_value=1, max_value=6, value=int(fitted_p.lapse), key=f"lap_{pk}")),
             w_nonfinal=s5.slider("Nonfinality weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_nonfinal, 2))), 0.05, key=f"wnf_{pk}"),
             w_left_lapse=s6.slider("Pre-tonic lapse weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_left_lapse, 2))), 0.05, key=f"wll_{pk}"),
+            w_need_penult=s7.slider("Penult attraction", 0.0, 10.0, float(min(10.0, round(fitted_p.w_need_penult, 2))), 0.05, key=f"wnp_{pk}"),
+            w_heavy_penult=s8.slider("Heavy-penult weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_heavy_penult, 2))), 0.05, key=f"whp_{pk}"),
+            w_avoid_penult=float(fitted_p.w_avoid_penult),
         )
         if fitted_meta.get("n_cases") and fitted_meta.get("cv_accuracy") is not None:
             st.caption(f"Default weights calibrated on corpus ({fitted_meta.get('scope')}; n={fitted_meta['n_cases']:,}, held-out CV {fitted_meta['cv_accuracy']:.0%}).")
@@ -972,8 +977,9 @@ def tab_family():
     if prefix and pre_rate >= 0.35:
         bases.append(model.Base(f"{prefix}-", 1, "remote", None))
 
+    hp_flag = model.has_heavy_penult(combined_word, affix)
     try:
-        pred = model.predict(bases, int(n_new), FEATURE, params)
+        pred = model.predict(bases, int(n_new), FEATURE, params, heavy_penult=hp_flag)
     except ValueError as e:
         md(ui.note("warn", "Cannot predict yet", str(e)))
         return

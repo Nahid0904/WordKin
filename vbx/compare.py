@@ -30,9 +30,11 @@ MODELS = {
     "local_only": "Local base only",
     "markedness": "Markedness only",
 }
-FREE = {"voting": ["w_local", "w_remote", "w_mark", "w_nonfinal", "w_left_lapse"],
-        "local_only": ["w_local", "w_mark", "w_nonfinal", "w_left_lapse"],
-        "markedness": ["w_mark", "w_nonfinal", "w_left_lapse"]}
+FREE = {
+    "voting": ["w_local", "w_remote", "w_mark", "w_nonfinal", "w_left_lapse", "w_need_penult", "w_avoid_penult", "w_heavy_penult"],
+    "local_only": ["w_local", "w_mark", "w_nonfinal", "w_left_lapse", "w_need_penult", "w_avoid_penult", "w_heavy_penult"],
+    "markedness": ["w_mark", "w_nonfinal", "w_left_lapse", "w_need_penult", "w_avoid_penult", "w_heavy_penult"],
+}
 
 
 @dataclass
@@ -42,10 +44,42 @@ class Case:
     bases: List[Base]
     n_new: int
     group: str = ""          # connected family group; never split across train and test
+    affix: str = ""          # suffix identity for hierarchical suffix-conditioned modeling
+    heavy_penult: bool = False
 
     def __post_init__(self):
         if not self.group:
             self.group = self.derivative
+
+
+def merge_cross_suffix_families(cases: Sequence[Case]) -> List[Case]:
+    """Ensure multi-suffix case sets keep connected morphological families intact across affixes."""
+    parent: Dict[str, str] = {}
+
+    def find(x: str) -> str:
+        while parent.get(x, x) != x:
+            parent[x] = parent.get(parent[x], parent[x])
+            x = parent[x]
+        return x
+
+    def union(a: str, b: str) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[max(ra, rb)] = min(ra, rb)
+
+    for c in cases:
+        g = c.group or c.derivative
+        parent.setdefault(g, g)
+        parent.setdefault(c.derivative, c.derivative)
+        union(g, c.derivative)
+        for b in c.bases:
+            parent.setdefault(b.word, b.word)
+            union(g, b.word)
+    out = []
+    for c in cases:
+        g_merged = find(c.group or c.derivative)
+        out.append(Case(c.derivative, c.actual, c.bases, c.n_new, g_merged, c.affix, c.heavy_penult))
+    return out
 
 
 def _build_family_groups(rows: List[Row], verified_store: Optional[dict] = None) -> Dict[str, str]:
@@ -115,7 +149,11 @@ def rows_to_cases(
                 continue
         bases = [Base(r.base, r.base_value, "local", z(r.base))] + \
                 [Base(w, v, "remote", z(w)) for w, v in r.remote]
-        cases.append(Case(r.derivative, r.derived_value, bases, r.n_new, groups.get(r.derivative, stem_root(r.base))))
+        cases.append(Case(
+            r.derivative, r.derived_value, bases, r.n_new,
+            groups.get(r.derivative, stem_root(r.base)),
+            r.affix, r.heavy_penult,
+        ))
     return cases
 
 
@@ -124,7 +162,7 @@ def evaluate(cases: Sequence[Case], feature: str, params: Params) -> Dict[str, o
         return {"n": 0, "accuracy": float("nan"), "loglik": float("nan"), "hits": [], "lls": []}
     hits, lls = [], []
     for c in cases:
-        pred = predict(c.bases, c.n_new, feature, params)
+        pred = predict(c.bases, c.n_new, feature, params, heavy_penult=c.heavy_penult)
         hits.append(int(pred.top == c.actual))
         lls.append(math.log(max(pred.probs.get(c.actual, 0.0), FLOOR)))
     return {"n": len(cases), "accuracy": sum(hits) / len(hits), "loglik": sum(lls), "hits": hits, "lls": lls}
@@ -155,7 +193,11 @@ def params_from_rows(rows: Sequence[Dict[str, object]], base: Optional[Params] =
 
 def _compile_fast_eval(cases: Sequence[Case], feature: str, base: Params):
     """Precompute linear per-candidate counts and unit markedness violations for fast exact log-likelihood."""
-    unit = Params(w_mark=1.0, w_nonfinal=1.0, w_left_lapse=1.0, lapse=base.lapse)
+    unit = Params(
+        w_mark=1.0, w_nonfinal=1.0, w_left_lapse=1.0,
+        w_need_penult=1.0, w_avoid_penult=1.0, w_heavy_penult=1.0,
+        lapse=base.lapse,
+    )
     compiled = []
     missing = 0
     for c in cases:
@@ -169,6 +211,9 @@ def _compile_fast_eval(cases: Sequence[Case], feature: str, base: Params):
         rv_vec = [0.0] * len(cands)
         nf_vec = [0.0] * len(cands)
         ll_vec = [0.0] * len(cands)
+        np_vec = [0.0] * len(cands)
+        ap_vec = [0.0] * len(cands)
+        hp_vec = [0.0] * len(cands)
         idx_map = {cand: i for i, cand in enumerate(cands)}
         for b in usable:
             i = idx_map.get(b.value)
@@ -178,17 +223,21 @@ def _compile_fast_eval(cases: Sequence[Case], feature: str, base: Params):
                 else:
                     remote_cnt[i] += 1.0
         for i, cand in enumerate(cands):
-            mb = markedness_breakdown(feature, cand, c.n_new, unit)
+            mb = markedness_breakdown(feature, cand, c.n_new, unit, heavy_penult=c.heavy_penult)
             rv_vec[i] = -mb["right_lapse"]
             nf_vec[i] = -mb["nonfinality"]
             ll_vec[i] = -mb["left_lapse"]
-        compiled.append((actual_idx, local_cnt, remote_cnt, rv_vec, nf_vec, ll_vec))
+            np_vec[i] = -mb["need_penult"]
+            ap_vec[i] = -mb["avoid_penult"]
+            hp_vec[i] = -mb["heavy_penult"]
+        compiled.append((actual_idx, local_cnt, remote_cnt, rv_vec, nf_vec, ll_vec, np_vec, ap_vec, hp_vec))
     return compiled, missing
 
 
 def fit(cases: Sequence[Case], feature: str, model: str, base: Optional[Params] = None,
-        l2: float = 1e-4, free_extra: Sequence[str] = ()) -> Dict[str, object]:
-    """Pattern search on mean negative log-likelihood with sample-size-invariant L2 penalty."""
+        l2: float = 1e-4, free_extra: Sequence[str] = (),
+        prior: Optional[Dict[str, float]] = None, prior_reg: float = 0.0) -> Dict[str, object]:
+    """Pattern search on mean negative log-likelihood with L2 regularization (optional hierarchical prior)."""
     base = base or Params()
     names = list(FREE[model]) + [x for x in free_extra if x not in FREE[model]]
     if not cases:
@@ -204,6 +253,9 @@ def fit(cases: Sequence[Case], feature: str, model: str, base: Optional[Params] 
         base_wm = base.w_mark
         base_wnf = base.w_nonfinal
         base_wll = base.w_left_lapse
+        base_wnp = base.w_need_penult
+        base_wap = base.w_avoid_penult
+        base_whp = base.w_heavy_penult
 
         def obj(vec):
             if model == "local_only":
@@ -215,40 +267,56 @@ def fit(cases: Sequence[Case], feature: str, model: str, base: Optional[Params] 
             wm = vec.get("w_mark", base_wm)
             wnf = vec.get("w_nonfinal", base_wnf)
             wll = vec.get("w_left_lapse", base_wll)
+            wnp = vec.get("w_need_penult", base_wnp)
+            wap = vec.get("w_avoid_penult", base_wap)
+            whp = vec.get("w_heavy_penult", base_whp)
             tot_ll = miss_ll
-            for actual_idx, l_c, r_c, rv, nf, llv in compiled:
+            for actual_idx, l_c, r_c, rv, nf, llv, npv, apv, hpv in compiled:
                 k = len(l_c)
                 scores = [
-                    wl * l_c[i] + wr * r_c[i] - wm * rv[i] - wnf * nf[i] - wll * llv[i]
+                    wl * l_c[i] + wr * r_c[i]
+                    - wm * rv[i] - wnf * nf[i] - wll * llv[i]
+                    - wnp * npv[i] - wap * apv[i] - whp * hpv[i]
                     for i in range(k)
                 ]
                 m = max(scores)
                 exps = [math.exp(s - m) for s in scores]
                 p_act = exps[actual_idx] / sum(exps)
                 tot_ll += math.log(p_act if p_act > FLOOR else FLOOR)
-            return (-tot_ll / n_cases) + l2 * sum(v * v for v in vec.values())
+            reg_pen = sum(l2 * v * v for v in vec.values())
+            if prior and prior_reg > 0.0:
+                reg_pen += sum(prior_reg * ((vec[k] - prior.get(k, 0.0)) ** 2) for k in vec)
+            return (-tot_ll / n_cases) + reg_pen
     else:
         def obj(vec):
             ev = evaluate(cases, feature, make_params(model, vec, base))
-            return (-ev["loglik"] / n_cases) + l2 * sum(v * v for v in vec.values())
+            reg_pen = sum(l2 * v * v for v in vec.values())
+            if prior and prior_reg > 0.0:
+                reg_pen += sum(prior_reg * ((vec[k] - prior.get(k, 0.0)) ** 2) for k in vec)
+            return (-ev["loglik"] / n_cases) + reg_pen
 
     starts = [
-        {"w_local": 1.0, "w_remote": 0.6, "w_mark": 1.0, "w_nonfinal": 1.0, "w_left_lapse": 0.5, "w_freq": 0.0},
-        {"w_local": 1.0, "w_remote": 0.0, "w_mark": 0.0, "w_nonfinal": 0.5, "w_left_lapse": 0.0, "w_freq": 0.0},
-        {"w_local": 2.0, "w_remote": 1.0, "w_mark": 2.0, "w_nonfinal": 2.0, "w_left_lapse": 1.0, "w_freq": 0.5},
+        {"w_local": 1.5, "w_remote": 0.5, "w_mark": 1.2, "w_nonfinal": 2.0, "w_left_lapse": 0.8,
+         "w_need_penult": 0.0, "w_avoid_penult": 0.0, "w_heavy_penult": 0.5, "w_freq": 0.0},
+        {"w_local": 1.0, "w_remote": 0.0, "w_mark": 0.5, "w_nonfinal": 1.0, "w_left_lapse": 0.0,
+         "w_need_penult": 2.0, "w_avoid_penult": 0.0, "w_heavy_penult": 1.0, "w_freq": 0.0},
+        {"w_local": 2.0, "w_remote": 1.0, "w_mark": 2.0, "w_nonfinal": 2.0, "w_left_lapse": 1.0,
+         "w_need_penult": 0.0, "w_avoid_penult": 1.5, "w_heavy_penult": 1.0, "w_freq": 0.5},
     ]
+    if prior:
+        starts.insert(0, {k: float(prior.get(k, 0.0)) for k in names})
     best_vec, best_val = None, math.inf
     for st in starts:
-        vec = {k: st[k] for k in names}
+        vec = {k: st.get(k, 0.0) for k in names}
         val, step = obj(vec), 0.5
-        while step > 1e-3:
+        while step > 3e-3:
             improved = False
             for k in names:
                 for d in (step, -step):
                     cand = dict(vec)
                     cand[k] = min(10.0, max(0.0, cand[k] + d))
                     v = obj(cand)
-                    if v < val - 1e-9:
+                    if v < val - 1e-8:
                         vec, val, improved = cand, v, True
             if not improved:
                 step /= 2
@@ -256,6 +324,29 @@ def fit(cases: Sequence[Case], feature: str, model: str, base: Optional[Params] 
             best_vec, best_val = vec, val
     ev = evaluate(cases, feature, make_params(model, best_vec, base))
     return {**best_vec, "n": ev["n"], "accuracy": ev["accuracy"], "loglik": ev["loglik"]}
+
+
+def fit_hierarchical(
+    cases: Sequence[Case], feature: str, model: str, base: Optional[Params] = None,
+    l2: float = 1e-4, free_extra: Sequence[str] = (), prior_reg: float = 0.02,
+) -> Tuple[Dict[str, object], Dict[str, Params]]:
+    """Fit shared global parameters mu plus regularized suffix-specific parameters theta_affix."""
+    base = base or Params()
+    global_fit = fit(cases, feature, model, base, l2=l2, free_extra=free_extra)
+    affixes = sorted({c.affix for c in cases if c.affix})
+    if len(affixes) <= 1:
+        p_g = make_params(model, {n: global_fit[n] for n in FREE[model] + list(free_extra) if n in global_fit}, base)
+        return global_fit, ({affixes[0]: p_g} if affixes else {})
+    per_affix: Dict[str, Params] = {}
+    names = list(FREE[model]) + [x for x in free_extra if x not in FREE[model]]
+    for aff in affixes:
+        sub = [c for c in cases if c.affix == aff]
+        if len(sub) < 8:
+            per_affix[aff] = make_params(model, {n: global_fit[n] for n in names if n in global_fit}, base)
+            continue
+        f_aff = fit(sub, feature, model, base, l2=l2, free_extra=free_extra, prior=global_fit, prior_reg=prior_reg)
+        per_affix[aff] = make_params(model, {n: f_aff[n] for n in names if n in f_aff}, base)
+    return global_fit, per_affix
 
 
 # ---------- family-aware resampling ----------
@@ -333,13 +424,23 @@ def cross_validate(
     hits = [0] * len(cases)
     lls = [0.0] * len(cases)
     oof_params: List[Optional[Params]] = [None] * len(cases)
+    multi_affix = len({c.affix for c in cases if c.affix}) > 1
     for f, test_idx in enumerate(folds):
         train = [cases[i] for g, idx in enumerate(folds) if g != f for i in idx]
-        fitted = fit(train, feature, model, base, free_extra=free_extra)
-        p = make_params(model, {n: fitted[n] for n in FREE[model] + list(free_extra) if n in fitted}, base)
-        ev = evaluate([cases[i] for i in test_idx], feature, p)
-        for i, h, l in zip(test_idx, ev["hits"], ev["lls"]):
-            hits[i], lls[i], oof_params[i] = h, l, p
+        if multi_affix:
+            g_fit, per_aff = fit_hierarchical(train, feature, model, base, free_extra=free_extra)
+            g_p = make_params(model, {n: g_fit[n] for n in FREE[model] + list(free_extra) if n in g_fit}, base)
+            for i in test_idx:
+                c = cases[i]
+                p = per_aff.get(c.affix, g_p)
+                ev = evaluate([c], feature, p)
+                hits[i], lls[i], oof_params[i] = ev["hits"][0], ev["lls"][0], p
+        else:
+            fitted = fit(train, feature, model, base, free_extra=free_extra)
+            p = make_params(model, {n: fitted[n] for n in FREE[model] + list(free_extra) if n in fitted}, base)
+            ev = evaluate([cases[i] for i in test_idx], feature, p)
+            for i, h, l in zip(test_idx, ev["hits"], ev["lls"]):
+                hits[i], lls[i], oof_params[i] = h, l, p
         if progress:
             progress(f + 1, len(folds))
     groups = [c.group for c in cases]
@@ -385,7 +486,8 @@ def compare_all(
                      "cv_loglik": cv["cv_loglik"], "w_local": full.get("w_local"),
                      "w_remote": full.get("w_remote"), "w_mark": full.get("w_mark"),
                      "w_nonfinal": full.get("w_nonfinal"), "w_left_lapse": full.get("w_left_lapse"),
-                     "w_freq": full.get("w_freq")})
+                     "w_need_penult": full.get("w_need_penult"), "w_avoid_penult": full.get("w_avoid_penult"),
+                     "w_heavy_penult": full.get("w_heavy_penult"), "w_freq": full.get("w_freq")})
     if progress:
         progress(1.0, "Finalizing comparison...")
     b = baseline_copy_base(cases)

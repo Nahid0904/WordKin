@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -37,9 +38,15 @@ class Params:
     w_freq: float = 0.0    # 0 = ignore frequency; >0 = frequent relatives vote louder
     w_nonfinal: float = 0.0    # Nonfinality penalty (avoid final stress in multisyllables)
     w_left_lapse: float = 0.0  # Pre-tonic lapse penalty (avoid stressing late syllables)
+    w_need_penult: float = 0.0   # Pre-suffixal penultimate attraction (penalize != penult)
+    w_avoid_penult: float = 0.0  # Penultimate extrametricality / *Penult (penalize == penult when n >= 3)
+    w_heavy_penult: float = 0.0  # Weight-to-stress: penalize != penult when closed CC penult
 
     def validate(self) -> None:
-        for name in ("w_local", "w_remote", "w_mark", "w_freq", "w_nonfinal", "w_left_lapse"):
+        for name in (
+            "w_local", "w_remote", "w_mark", "w_freq", "w_nonfinal", "w_left_lapse",
+            "w_need_penult", "w_avoid_penult", "w_heavy_penult",
+        ):
             v = getattr(self, name)
             if not isinstance(v, (int, float)) or math.isnan(v) or v < 0:
                 raise ValueError(f"{name} must be a number >= 0 (got {v!r})")
@@ -59,6 +66,23 @@ def _nonfinal_violation(cand: int, n_new: int) -> float:
     return 1.0 if (n_new >= 2 and cand == n_new) else 0.0
 
 
+_DIGRAPHS = {"ch", "sh", "th", "ph", "gh", "wh", "qu", "ck", "ng"}
+
+
+def has_heavy_penult(word: str, affix: str = "") -> bool:
+    """Orthographic check whether the stem before affix closes with a non-digraph CC cluster."""
+    w = (word or "").strip().lower()
+    a = (affix or "").strip().lower()
+    stem = w[: -len(a)] if (a and w.endswith(a) and len(w) > len(a)) else w
+    if len(stem) < 3:
+        return False
+    m = re.search(r"[aeiouy]+([^aeiouy]+)$", stem)
+    if not m:
+        return False
+    coda = m.group(1)
+    return len(coda) >= 3 or (len(coda) == 2 and coda not in _DIGRAPHS)
+
+
 Markedness = Callable[[int, int, Params], float]
 MARKEDNESS: Dict[str, Markedness] = {
     "stress_from_left": lambda cand, n_new, p: _right_lapse_violations(cand, n_new, p.lapse),
@@ -75,26 +99,40 @@ def markedness(feature: str, cand: int, n_new: int, params: Params) -> float:
     return float(fn(cand, n_new, params)) if fn else 0.0
 
 
-def markedness_breakdown(feature: str, cand: int, n_new: int, params: Params) -> Dict[str, float]:
+def markedness_breakdown(
+    feature: str, cand: int, n_new: int, params: Params, heavy_penult: bool = False,
+) -> Dict[str, float]:
     """Total markedness penalty and per-constraint contributions."""
     right_v = markedness(feature, cand, n_new, params)
     right_pen = params.w_mark * right_v
     if feature == "stress_from_left":
         nonfin_v = _nonfinal_violation(cand, n_new)
         left_v = _left_lapse_violations(cand, n_new, params.lapse)
+        need_pen_v = 1.0 if (n_new >= 2 and cand != n_new - 1) else 0.0
+        avoid_pen_v = 1.0 if (n_new >= 3 and cand == n_new - 1) else 0.0
+        heavy_pen_v = 1.0 if (heavy_penult and n_new >= 2 and cand != n_new - 1) else 0.0
     elif feature == "stress_from_right":
         nonfin_v = 1.0 if (n_new >= 2 and cand == 1) else 0.0
         left_v = _right_lapse_violations(n_new - cand + 1, n_new, params.lapse)
+        need_pen_v = 1.0 if (n_new >= 2 and cand != 2) else 0.0
+        avoid_pen_v = 1.0 if (n_new >= 3 and cand == 2) else 0.0
+        heavy_pen_v = 1.0 if (heavy_penult and n_new >= 2 and cand != 2) else 0.0
     else:
-        nonfin_v = 0.0
-        left_v = 0.0
+        nonfin_v = left_v = need_pen_v = avoid_pen_v = heavy_pen_v = 0.0
     nonfin_pen = params.w_nonfinal * nonfin_v
     left_pen = params.w_left_lapse * left_v
+    need_pen_pen = params.w_need_penult * need_pen_v
+    avoid_pen_pen = params.w_avoid_penult * avoid_pen_v
+    heavy_pen_pen = params.w_heavy_penult * heavy_pen_v
+    total = right_pen + nonfin_pen + left_pen + need_pen_pen + avoid_pen_pen + heavy_pen_pen
     return {
-        "total": right_pen + nonfin_pen + left_pen,
+        "total": total,
         "right_lapse": -right_pen,
         "nonfinality": -nonfin_pen,
         "left_lapse": -left_pen,
+        "need_penult": -need_pen_pen,
+        "avoid_penult": -avoid_pen_pen,
+        "heavy_penult": -heavy_pen_pen,
     }
 
 
@@ -156,7 +194,8 @@ class Prediction:
         return argmax_candidate(self.scores)
 
 
-def predict(bases: Sequence[Base], n_new: int, feature: str, params: Params) -> Prediction:
+def predict(bases: Sequence[Base], n_new: int, feature: str, params: Params,
+            heavy_penult: bool = False) -> Prediction:
     usable, cands = prepare(bases, n_new, feature, params)
     scores: Dict[int, float] = {}
     breakdown: Dict[int, dict] = {}
@@ -165,7 +204,7 @@ def predict(bases: Sequence[Base], n_new: int, feature: str, params: Params) -> 
         for b in usable:
             if b.value == c:
                 votes[b.word] = votes.get(b.word, 0.0) + vote_weight(b, params)
-        mb = markedness_breakdown(feature, c, n_new, params)
+        mb = markedness_breakdown(feature, c, n_new, params, heavy_penult=heavy_penult)
         pen = mb["total"]
         scores[c] = sum(votes.values()) - pen
         breakdown[c] = {
@@ -207,6 +246,9 @@ def load_fitted_params(affix: Optional[str] = None,
         w_freq=float(rec.get("w_freq", 0.0)),
         w_nonfinal=float(rec.get("w_nonfinal", 0.0)),
         w_left_lapse=float(rec.get("w_left_lapse", 0.0)),
+        w_need_penult=float(rec.get("w_need_penult", 0.0)),
+        w_avoid_penult=float(rec.get("w_avoid_penult", 0.0)),
+        w_heavy_penult=float(rec.get("w_heavy_penult", 0.0)),
     )
     meta = {
         "source": "corpus_fit",

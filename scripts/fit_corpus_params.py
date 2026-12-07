@@ -160,6 +160,9 @@ def main() -> None:
             "w_mark": round(float(vrow.get("w_mark", 1.0)), 4),
             "w_nonfinal": round(float(vrow.get("w_nonfinal", 0.0)), 4),
             "w_left_lapse": round(float(vrow.get("w_left_lapse", 0.0)), 4),
+            "w_need_penult": round(float(vrow.get("w_need_penult", 0.0)), 4),
+            "w_avoid_penult": round(float(vrow.get("w_avoid_penult", 0.0)), 4),
+            "w_heavy_penult": round(float(vrow.get("w_heavy_penult", 0.0)), 4),
             "w_freq": round(float(vrow.get("w_freq") or 0.0), 4),
             "lapse": 3,
             "cv_accuracy": round(float(vrow.get("cv_accuracy", 0.0)), 4) if vrow.get("cv_accuracy") == vrow.get("cv_accuracy") else None,
@@ -178,8 +181,36 @@ def main() -> None:
                 pooled_cases.append(c)
 
     if pooled_cases:
+        import random
+        pooled_cases = compare.merge_cross_suffix_families(pooled_cases)
         gres = compare.compare_all(pooled_cases, FEATURE)
         gv = _row_dict(gres["rows"], compare.MODELS["voting"])
+        poof = gres.get("oof_by_case", {})
+        sel_hits = []
+        for c in pooled_cases:
+            vp = poof.get(c.derivative, {}).get("voting")
+            if vp is not None:
+                pr = model.predict(c.bases, c.n_new, FEATURE, vp, heavy_penult=c.heavy_penult)
+                if pr.probs[pr.top] >= 0.60:
+                    sel_hits.append(int(pr.top == c.actual))
+
+        # Frozen 80/20 untouched family holdout verification
+        all_fams = sorted({c.group for c in pooled_cases})
+        random.Random(42).shuffle(all_fams)
+        hold_fams = set(all_fams[: max(1, len(all_fams) // 5)])
+        dev_c = [c for c in pooled_cases if c.group not in hold_fams]
+        hold_c = [c for c in pooled_cases if c.group in hold_fams]
+        g_dev, per_aff_dev = compare.fit_hierarchical(dev_c, FEATURE, "voting")
+        g_dev_p = compare.make_params("voting", {n: g_dev[n] for n in compare.FREE["voting"] if n in g_dev}, model.Params())
+        hold_hits, hold_sel = [], []
+        for c in hold_c:
+            p_use = per_aff_dev.get(c.affix, g_dev_p)
+            pr = model.predict(c.bases, c.n_new, FEATURE, p_use, heavy_penult=c.heavy_penult)
+            h = int(pr.top == c.actual)
+            hold_hits.append(h)
+            if pr.probs[pr.top] >= 0.60:
+                hold_sel.append(h)
+
         global_rec = {
             "n": int(gv.get("n", len(pooled_cases))),
             "n_families": int(gres["n_families"]),
@@ -188,10 +219,21 @@ def main() -> None:
             "w_mark": round(float(gv.get("w_mark", 1.0)), 4),
             "w_nonfinal": round(float(gv.get("w_nonfinal", 0.0)), 4),
             "w_left_lapse": round(float(gv.get("w_left_lapse", 0.0)), 4),
+            "w_need_penult": round(float(gv.get("w_need_penult", 0.0)), 4),
+            "w_avoid_penult": round(float(gv.get("w_avoid_penult", 0.0)), 4),
+            "w_heavy_penult": round(float(gv.get("w_heavy_penult", 0.0)), 4),
             "w_freq": round(float(gv.get("w_freq") or 0.0), 4),
             "lapse": 3,
             "cv_accuracy": round(float(gv.get("cv_accuracy", 0.0)), 4),
             "fit_accuracy": round(float(gv.get("fit_accuracy", 0.0)), 4),
+            "selective_60_cov": round(len(sel_hits) / len(pooled_cases), 4) if pooled_cases else None,
+            "selective_60_acc": round(sum(sel_hits) / len(sel_hits), 4) if sel_hits else None,
+            "frozen_holdout": {
+                "n": len(hold_c),
+                "accuracy": round(sum(hold_hits) / len(hold_hits), 4) if hold_hits else None,
+                "selective_60_cov": round(len(hold_sel) / len(hold_c), 4) if hold_c else None,
+                "selective_60_acc": round(sum(hold_sel) / len(hold_sel), 4) if hold_sel else None,
+            },
             "all_models": [
                 {
                     "model": r["model"],
@@ -202,6 +244,13 @@ def main() -> None:
                 for r in gres["rows"]
             ],
         }
+        print(
+            f"POOLED HIERARCHICAL CV: n={global_rec['n']} fam={global_rec['n_families']} "
+            f"cv={global_rec['cv_accuracy']} | sel>=0.60: cov={global_rec['selective_60_cov']} acc={global_rec['selective_60_acc']} | "
+            f"frozen_holdout(n={global_rec['frozen_holdout']['n']}): {global_rec['frozen_holdout']['accuracy']} "
+            f"(sel60={global_rec['frozen_holdout']['selective_60_acc']} @ cov={global_rec['frozen_holdout']['selective_60_cov']})",
+            flush=True,
+        )
     else:
         global_rec = {}
 

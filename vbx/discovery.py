@@ -6,8 +6,31 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import families, verified
+from . import families, model, verified
 from .lexicon import Lexicon
+
+PREFIX_SYLLABLES: Dict[str, int] = {
+    "a": 1, "bi": 1, "co": 1, "de": 1, "dis": 1, "em": 1, "en": 1, "ex": 1,
+    "il": 1, "im": 1, "in": 1, "ir": 1, "mis": 1, "non": 1, "post": 1, "pre": 1,
+    "pro": 1, "re": 1, "sub": 1, "trans": 1, "tri": 1, "un": 1,
+    "ante": 2, "anti": 2, "auto": 2, "counter": 2, "extra": 2, "hyper": 2,
+    "inter": 2, "intra": 2, "intro": 2, "macro": 2, "mega": 2, "meta": 2,
+    "micro": 2, "mini": 2, "multi": 2, "omni": 2, "out": 1, "over": 2,
+    "para": 2, "poly": 2, "semi": 2, "super": 2, "ultra": 2, "under": 2,
+}
+_PREFIXES_BY_LEN = sorted(PREFIX_SYLLABLES.keys(), key=len, reverse=True)
+
+
+def prefix_shift(word: str, ref: str, affix: str = "") -> int:
+    """Return syllable offset if word = prefix + ref_stem while ref lacks that prefix."""
+    w = (word or "").lower().strip()
+    r = (ref or "").lower().strip()
+    for p in _PREFIXES_BY_LEN:
+        if w.startswith(p) and not r.startswith(p) and len(w) > len(p) + 2:
+            rem = w[len(p):]
+            if rem == r or (affix and r in base_candidates(rem, affix)):
+                return PREFIX_SYLLABLES[p]
+    return 0
 
 
 @dataclass
@@ -25,6 +48,8 @@ class Row:
     remote_src: Dict[str, str] = field(default_factory=dict)          # relative -> primary source
     remote_sources: Dict[str, List[str]] = field(default_factory=dict) # relative -> all sources
     remote_verified: Dict[str, str] = field(default_factory=dict)      # relative -> accepted | unreviewed
+    affix: str = ""
+    heavy_penult: bool = False
 
 
 def base_candidates(derivative: str, affix: str) -> List[str]:
@@ -141,7 +166,7 @@ def choose_base(
                 if _allowed(c) and c != affix:
                     return c, "wiktionary-affix"
             for c in spell_cands:
-                if _allowed(c) and re.search(rf"\b{re.escape(c)}\b", text):
+                if len(c) >= 4 and _allowed(c) and re.search(rf"\b{re.escape(c)}\b", text):
                     return c, "wiktionary-text"
         except Exception:  # noqa: BLE001
             pass
@@ -197,7 +222,7 @@ def scan_affix(
     words = sorted(lex.entries)
     total = max(1, len(words))
     step = max(250, total // 40)
-    fam_mode = "all_dictionary" if verified_only else ("both" if (wikt or morphy or celex) else "spelling")
+    fam_mode = "all_dictionary" if (verified_only or wikt or morphy or celex) else "spelling"
 
     for idx, d in enumerate(words):
         if progress and idx % step == 0:
@@ -211,9 +236,11 @@ def scan_affix(
         if chosen is None:
             continue
         base, evidence = chosen
-        bv, dv, n_new = lex.feature(base, feature), lex.feature(d, feature), lex.n_syl(d)
-        if bv is None or dv is None or n_new is None:
+        bv_raw, dv, n_new = lex.feature(base, feature), lex.feature(d, feature), lex.n_syl(d)
+        if bv_raw is None or dv is None or n_new is None:
             continue
+        shift = prefix_shift(d, base, affix) if feature == "stress_from_left" else 0
+        bv = bv_raw + shift if (bv_raw + shift <= n_new) else bv_raw
         fam = families.build_family(
             base, lex, wikt, limit=40, mode=fam_mode,
             morphy=morphy, celex=celex,
@@ -227,6 +254,13 @@ def scan_affix(
                 continue
             rv = lex.feature(r, feature)
             if rv is not None:
+                if feature == "stress_from_left":
+                    r_shift = prefix_shift(r, base, affix)
+                    aligned_rv = rv - r_shift + shift
+                    if r_shift and 1 <= aligned_rv <= n_new:
+                        rv = aligned_rv
+                    elif not r_shift and shift and 1 <= rv + shift <= n_new and not r.startswith(d[: max(1, shift + 1)]):
+                        rv = rv + shift
                 remote.append((r, rv))
                 src[r] = fam.provenance.get(r, "spelling")
                 srcs_all[r] = fam.sources.get(r, [src[r]])
@@ -242,7 +276,8 @@ def scan_affix(
             outcome = "neither"
         # Check stress ambiguity across base, derivative, AND every remote voter
         amb = any(len(lex.feature_set(w, feature)) > 1 for w in [base, d] + [r for r, _ in remote])
-        rows.append(Row(d, base, bv, dv, n_new, remote, split, outcome, amb, evidence, src, srcs_all, ver_map))
+        hp = model.has_heavy_penult(d, affix)
+        rows.append(Row(d, base, bv, dv, n_new, remote, split, outcome, amb, evidence, src, srcs_all, ver_map, affix, hp))
 
     if max_rows is not None and len(rows) > max_rows:
         rows = random.Random(seed).sample(rows, max_rows)

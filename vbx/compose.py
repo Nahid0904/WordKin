@@ -8,15 +8,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from . import config, discovery, families, model, pronounce, syllables
 
-KNOWN_PREFIX_SYLLABLES: Dict[str, int] = {
-    "a": 1, "bi": 1, "co": 1, "de": 1, "dis": 1, "em": 1, "en": 1, "ex": 1,
-    "il": 1, "im": 1, "in": 1, "ir": 1, "mis": 1, "non": 1, "post": 1, "pre": 1,
-    "pro": 1, "re": 1, "sub": 1, "trans": 1, "tri": 1, "un": 1,
-    "ante": 2, "anti": 2, "auto": 2, "counter": 2, "extra": 2, "hyper": 2,
-    "inter": 2, "intra": 2, "intro": 2, "macro": 2, "mega": 2, "meta": 2,
-    "micro": 2, "mini": 2, "multi": 2, "omni": 2, "out": 1, "over": 2,
-    "para": 2, "poly": 2, "semi": 2, "super": 2, "ultra": 2, "under": 2,
-}
+KNOWN_PREFIX_SYLLABLES = discovery.PREFIX_SYLLABLES
 
 # Prefixes that behave like stressed left constituents primarily on nouns, vs stem-preserving on adj/verbs
 DUAL_STRESS_PREFIXES = {"over", "under", "out", "super", "sub", "counter", "inter", "anti", "pre", "non"}

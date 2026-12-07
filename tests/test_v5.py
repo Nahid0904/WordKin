@@ -126,12 +126,32 @@ class TestConcordanceAndCompareFreeParams(unittest.TestCase):
     def test_compare_free_includes_new_markedness_params(self):
         self.assertEqual(
             compare.FREE["voting"],
-            ["w_local", "w_remote", "w_mark", "w_nonfinal", "w_left_lapse"],
+            ["w_local", "w_remote", "w_mark", "w_nonfinal", "w_left_lapse", "w_need_penult", "w_avoid_penult", "w_heavy_penult"],
         )
         self.assertEqual(
             compare.FREE["markedness"],
-            ["w_mark", "w_nonfinal", "w_left_lapse"],
+            ["w_mark", "w_nonfinal", "w_left_lapse", "w_need_penult", "w_avoid_penult", "w_heavy_penult"],
         )
+
+    def test_prefix_shift_heavy_penult_and_hierarchical_fit(self):
+        self.assertEqual(discovery.prefix_shift("decentralize", "centralize", "ize"), 1)
+        self.assertEqual(discovery.prefix_shift("realignment", "alignment", "ment"), 1)
+        self.assertEqual(discovery.prefix_shift("disadvantageous", "disadvantage", "ous"), 0)
+        self.assertTrue(model.has_heavy_penult("parental", "al"))
+        self.assertTrue(model.has_heavy_penult("acceptable", "able"))
+        self.assertFalse(model.has_heavy_penult("natural", "al"))
+
+        cases = [
+            compare.Case("w1a", 2, [model.Base("b1", 1, "local")], 3, "g1", affix="ion"),
+            compare.Case("w1b", 2, [model.Base("b2", 1, "local")], 3, "g2", affix="ion"),
+            compare.Case("w2a", 1, [model.Base("b3", 1, "local")], 3, "g3", affix="ment"),
+            compare.Case("w2b", 1, [model.Base("b4", 1, "local")], 3, "g4", affix="ment"),
+        ]
+        merged = compare.merge_cross_suffix_families(cases)
+        self.assertEqual(len(merged), 4)
+        _, per_aff = compare.fit_hierarchical(cases, "stress_from_left", "voting")
+        self.assertIn("ion", per_aff)
+        self.assertIn("ment", per_aff)
 
 
 class _StubWikt:
