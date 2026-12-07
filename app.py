@@ -148,7 +148,7 @@ ENDINGS = [p.affix for p in config.PATTERNS.values()]
 
 # ---------- sidebar ----------
 with st.sidebar:
-    md(f'<div class="vbx-brand-side">{ui.logo_svg(mark_only=True)}<span>Word<b>Kin</b></span></div>')
+    md(f'<div class="vbx-brand-side">{ui.logo_html(width=38, cls="", full=False)}<span>Word<b>Kin</b></span></div>')
     status_items = [
         ("warn" if lex.is_sample else "ok",
          "Sample only (22 words)" if lex.is_sample else f"Pronunciations: {len(lex):,} words"),
@@ -407,7 +407,7 @@ def tab_home():
                 for k in range(1, n + 1)
             ])
             ch = (alt.Chart(prob_df)
-                  .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#D81610")
+                  .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#14A39B")
                   .encode(x=alt.X("Syllable:N", sort=None, title=""),
                           y=alt.Y("Chance (%):Q", scale=alt.Scale(domain=[0, 100])),
                           tooltip=["Syllable", "Chance (%)"])
@@ -682,7 +682,7 @@ def tab_family():
             for k in range(1, int(n_new) + 1)
         ])
         chart = (alt.Chart(prob_df)
-                 .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#D81610")
+                 .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#14A39B")
                  .encode(x=alt.X("Syllable:N", sort=None, title=""),
                          y=alt.Y("Probability:Q", scale=alt.Scale(domain=[0, 100]), title="Chance (%)"),
                          tooltip=["Syllable", "Probability"])
@@ -858,7 +858,7 @@ def tab_compare():
                                 title="Accuracy on held-out connected family / root groups (%)"),
                         tooltip=["model", "Accuracy (%)", "Low (%)", "High (%)", "n"]))
         whiskers = (alt.Chart(plot_df)
-                    .mark_rule(strokeWidth=2.5, color="#F0A202")
+                    .mark_rule(strokeWidth=2.5, color="#D81610")
                     .encode(y=alt.Y("model:N", sort="-x"),
                             x="Low (%):Q", x2="High (%):Q"))
         st.altair_chart((bars + whiskers).properties(height=220), use_container_width=True)
@@ -983,7 +983,7 @@ def tab_discover():
               .mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
               .encode(y=alt.Y("Ending:N", title=""),
                       x=alt.X("Case count:Q", title="Disagreement words"),
-                      color=alt.Color("Outcome:N", scale=alt.Scale(range=["#14A39B", "#F0A202", "#8793AD"])),
+                      color=alt.Color("Outcome:N", scale=alt.Scale(range=["#14A39B", "#D81610", "#7C89A6"])),
                       tooltip=["Ending", "Outcome", "Case count"])
               .properties(height=max(160, len(sum_df) * 34)))
         st.altair_chart(ch, use_container_width=True)
@@ -1155,7 +1155,7 @@ def tab_audio():
                 for s in sdf["Syllable"]
             ]
             ch = (alt.Chart(sdf)
-                  .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#F0A202")
+                  .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#14A39B")
                   .encode(x=alt.X("Part:N", sort=None, title="Syllable"),
                           y=alt.Y("Relative Loudness (+dB):Q", title="Relative Loudness (+dB)"),
                           tooltip=["Part", "Loudness (dB)", "Length (s)", "Pitch (Hz)"])
