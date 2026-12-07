@@ -18,7 +18,8 @@ except Exception:  # noqa: BLE001
     st_components = None
 
 from vbx import (audio, celex as celex_mod, compare, compose, config, counterfactual, discovery, families, freq,
-                 meanings, model, morphynet, online, phonology, pivot, pronounce_guide, syllables, ui, verified, wiktionary)
+                 meanings, model, morphynet, online, phonology, pivot, pronounce_guide, syllables, tts_sync, ui,
+                 verified, wiktionary)
 from vbx.lexicon import load_lexicon
 from vbx.pronounce import Pronouncer
 
@@ -50,6 +51,19 @@ def _render_html_widget(html: str, height: int = 235) -> None:
         md(html)
 
 
+@st.cache_data(show_spinner=False, max_entries=128)
+def _cached_tts_bundle(
+    word: str, bcp47: str, ipa_word: str,
+    ipa_syllables: tuple, syllables_tup: tuple, visemes_tup: tuple,
+):
+    try:
+        return tts_sync.synthesize_card_audio(
+            word, bcp47, ipa_word, ipa_syllables, syllables_tup, visemes_tup,
+        )
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _render_pronunciation_card(
     word: str, key: str, *, fallback_syllables=None,
     override_stress_idx=None, constituent_words=None,
@@ -61,7 +75,17 @@ def _render_pronunciation_card(
         override_stress_idx=override_stress_idx,
         constituent_words=constituent_words,
     )
-    _render_html_widget(ui.pronunciation_card_html(guide, uid=key), height=235)
+    bundle = None
+    if st_components is not None:
+        bundle = _cached_tts_bundle(
+            guide.word,
+            guide.bcp47,
+            getattr(guide, "ipa_word", ""),
+            tuple(getattr(guide, "ipa_syllables", []) or ()),
+            tuple(guide.syllables or ()),
+            tuple(tuple(v) for v in (guide.visemes or ())),
+        )
+    _render_html_widget(ui.pronunciation_card_html(guide, uid=key, tts_bundle=bundle), height=235)
 
 
 def _slot_md(slot, html: str) -> None:

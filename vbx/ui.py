@@ -782,7 +782,7 @@ def meaning_prediction_card(info: dict) -> str:
     )
 
 
-def pronunciation_card_html(guide, uid: str = "wkpg") -> str:
+def pronunciation_card_html(guide, uid: str = "wkpg", tts_bundle: Optional[dict] = None) -> str:
     """Interactive Sounds-like pronunciation card with Slow toggle, speech playback, and audio-synced 60fps visemes."""
     syls = list(guide.syllables or [guide.word])
     stress = list(guide.stress or [1] * len(syls))
@@ -804,6 +804,7 @@ def pronunciation_card_html(guide, uid: str = "wkpg") -> str:
         "shapes": shapes,
         "visemes": visemes,
         "wordBounds": word_bounds,
+        "tts": tts_bundle,
     })
     safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", uid) or "wkpg"
     return f"""<!DOCTYPE html>
@@ -1104,13 +1105,96 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
     return {{keys, sylRanges, speechEnd, total: curT}};
   }}
 
+  let activeAudio = null;
+
   function stopAnim() {{
     if (rafId) {{ cancelAnimationFrame(rafId); rafId = null; }}
     if (startTimer) {{ clearTimeout(startTimer); startTimer = null; }}
+    if (activeAudio) {{
+      try {{ activeAudio.pause(); activeAudio.src = ""; }} catch(e) {{}}
+      activeAudio = null;
+    }}
     txtEl.querySelectorAll(".wk-syl").forEach(el => el.classList.remove("active"));
     playBtn.classList.remove("playing");
     mbox.classList.remove("speaking");
     drawPose(VPOSE.rest);
+  }}
+
+  function renderAtTime(keys, sylRanges, animT) {{
+    let i = 0;
+    while (i + 1 < keys.length && keys[i + 1].t < animT) i++;
+    const k0 = keys[i], k1 = keys[Math.min(i + 1, keys.length - 1)];
+    const p0 = k0.pose || VPOSE[k0.vis] || VPOSE.rest;
+    const p1 = k1.pose || VPOSE[k1.vis] || VPOSE.rest;
+    const span = Math.max(1, k1.t - k0.t);
+    const u = Math.min(1, Math.max(0, (animT - k0.t) / span));
+    const e = 0.5 - 0.5 * Math.cos(Math.PI * u);
+    const pose = {{}};
+    ["w", "topO", "botO", "jaw", "tY", "tuck"].forEach(k => {{
+      pose[k] = p0[k] + (p1[k] - p0[k]) * e;
+    }});
+    drawPose(pose);
+
+    let activeSyl = -1;
+    for (let r = 0; r < sylRanges.length; r++) {{
+      const sr = sylRanges[r];
+      if (animT >= sr.start && animT <= sr.end) {{
+        activeSyl = sr.syl;
+        break;
+      }}
+    }}
+    txtEl.querySelectorAll(".wk-syl").forEach(el => {{
+      el.classList.toggle("active", +el.getAttribute("data-idx") === activeSyl);
+    }});
+  }}
+
+  function playSyncedAudio(clip, singleIdx) {{
+    stopAnim();
+    const audio = new Audio("data:audio/wav;base64," + clip.wav_b64);
+    audio.playbackRate = slow ? 0.58 : 1.0;
+    try {{
+      audio.preservesPitch = true;
+      audio.mozPreservesPitch = true;
+      audio.webkitPreservesPitch = true;
+    }} catch(e) {{}}
+    activeAudio = audio;
+    const keys = clip.keys || [{{t: 0, vis: "rest", syl: -1}}];
+    const ranges = clip.syl_ranges || [];
+    const clipSylRanges = singleIdx !== null
+      ? [{{syl: singleIdx, start: 0, end: clip.dur_ms || 500}}]
+      : ranges;
+
+    playBtn.classList.add("playing");
+    mbox.classList.add("speaking");
+
+    let ended = false;
+    audio.addEventListener("ended", () => {{
+      ended = true;
+      stopAnim();
+    }});
+    audio.addEventListener("error", () => {{
+      stopAnim();
+      speakWebSpeech(singleIdx);
+    }});
+
+    function tick() {{
+      if (ended || activeAudio !== audio) return;
+      const nowMs = (audio.currentTime || 0) * 1000.0;
+      renderAtTime(keys, clipSylRanges, nowMs);
+      rafId = requestAnimationFrame(tick);
+    }}
+
+    const p = audio.play();
+    if (p && typeof p.then === "function") {{
+      p.then(() => {{
+        if (activeAudio === audio) rafId = requestAnimationFrame(tick);
+      }}).catch(() => {{
+        stopAnim();
+        speakWebSpeech(singleIdx);
+      }});
+    }} else {{
+      rafId = requestAnimationFrame(tick);
+    }}
   }}
 
   function playTimeline(singleIdx, calFactor, syncState) {{
@@ -1143,36 +1227,13 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
         stopAnim();
         return;
       }}
-
-      let i = 0;
-      while (i + 1 < tl.keys.length && tl.keys[i + 1].t < animT) i++;
-      const k0 = tl.keys[i], k1 = tl.keys[Math.min(i + 1, tl.keys.length - 1)];
-      const span = Math.max(1, k1.t - k0.t);
-      const u = Math.min(1, Math.max(0, (animT - k0.t) / span));
-      const e = 0.5 - 0.5 * Math.cos(Math.PI * u);
-      const pose = {{}};
-      ["w", "topO", "botO", "jaw", "tY", "tuck"].forEach(k => {{
-        pose[k] = k0.pose[k] + (k1.pose[k] - k0.pose[k]) * e;
-      }});
-      drawPose(pose);
-
-      let activeSyl = -1;
-      for (let r = 0; r < tl.sylRanges.length; r++) {{
-        const sr = tl.sylRanges[r];
-        if (animT >= sr.start && animT <= sr.end) {{
-          activeSyl = sr.syl;
-          break;
-        }}
-      }}
-      txtEl.querySelectorAll(".wk-syl").forEach(el => {{
-        el.classList.toggle("active", +el.getAttribute("data-idx") === activeSyl);
-      }});
+      renderAtTime(tl.keys, tl.sylRanges, animT);
       rafId = requestAnimationFrame(frame);
     }}
     rafId = requestAnimationFrame(frame);
   }}
 
-  function speak(singleIdx = null) {{
+  function speakWebSpeech(singleIdx = null) {{
     stopAnim();
     const spokenText = singleIdx !== null ? (D.syllables[singleIdx] || D.word) : D.word;
     const calStore = getCalStore();
@@ -1241,9 +1302,25 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
     kick(false);
   }}
 
+  function speak(singleIdx = null) {{
+    if (D.tts) {{
+      const clip = singleIdx !== null
+        ? (D.tts.syllables && D.tts.syllables[singleIdx])
+        : D.tts.word;
+      if (clip && clip.wav_b64) {{
+        playSyncedAudio(clip, singleIdx);
+        return;
+      }}
+    }}
+    speakWebSpeech(singleIdx);
+  }}
+
   slowBtn.addEventListener("click", () => {{
     slow = !slow;
     slowBtn.setAttribute("aria-pressed", slow ? "true" : "false");
+    if (activeAudio) {{
+      activeAudio.playbackRate = slow ? 0.58 : 1.0;
+    }}
   }});
   playBtn.addEventListener("click", () => speak(null));
   mbox.addEventListener("click", () => speak(null));

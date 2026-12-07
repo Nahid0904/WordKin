@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from vbx import compare, compose, discovery, lexicon, model, pronounce_guide, ui, wiktionary, config
+from vbx import compare, compose, discovery, lexicon, model, pronounce_guide, tts_sync, ui, wiktionary, config
 
 
 class TestConstraintsAndFittedParams(unittest.TestCase):
@@ -278,18 +278,33 @@ class TestComposeAndHomeAccuracies(unittest.TestCase):
         wikt = _StubWikt({
             "hello": [
                 {"pos": "intj", "ipa": [{"ipa": "/həˈləʊ/", "tags": ["Received-Pronunciation", "UK"]}]},
-            ]
+            ],
+            "remediable": [
+                {"pos": "adj", "ipa": [{"ipa": "/ɹəˈmidiəbəl/", "tags": []}]},
+            ],
+            "psychology": [
+                {"pos": "noun", "ipa": [{"ipa": "/saɪˈkɑl.ə.d͡ʒi/", "tags": ["General-American"]}]},
+            ],
         })
         g_in = pronounce_guide.build_sounds_like("hello", "Indian English pronunciation", lex=lex, wikt=wikt)
         self.assertEqual(g_in.bcp47, "en-IN")
         self.assertEqual(g_in.syllables, ["heh", "loh"])
         self.assertEqual(len(g_in.mouth_shapes), 2)
         self.assertEqual(g_in.visemes, [["eh"], ["alv", "oh", "oo"]])
+        self.assertIn("ˈ", g_in.ipa_word)
 
         g_uk = pronounce_guide.build_sounds_like("hello", "British English pronunciation", lex=lex, wikt=wikt)
         self.assertEqual(g_uk.bcp47, "en-GB")
         self.assertIn("Wiktionary", g_uk.source)
         self.assertEqual(g_uk.visemes, [["uh"], ["alv", "oh", "oo"]])
+
+        g_rem = pronounce_guide.build_sounds_like("remediable", "American English pronunciation", lex=lex, wikt=wikt)
+        self.assertEqual(g_rem.syllables, ["ruh", "mee", "dee", "uh", "buhl"])
+        self.assertEqual(g_rem.stress, [0, 1, 0, 0, 0])
+        self.assertEqual(g_rem.visemes[1], ["bilabial", "ee"])
+
+        g_psy = pronounce_guide.build_sounds_like("psychology", "American English pronunciation", lex=lex, wikt=wikt)
+        self.assertEqual(g_psy.visemes[-1], ["pal", "ee"])
 
         g_merge = pronounce_guide.build_sounds_like(
             "beautiful looks", "American English pronunciation", lex=lex,
@@ -302,14 +317,30 @@ class TestComposeAndHomeAccuracies(unittest.TestCase):
 
         g_orth = pronounce_guide.build_sounds_like("shooth", "American English pronunciation")
         self.assertEqual(g_orth.visemes[0], ["pal", "oo", "th"])
+        self.assertTrue(g_orth.ipa_word)
 
-        html = ui.pronunciation_card_html(g_merge, uid="testcard")
+        # Verify SAPI viseme expansion + DP alignment for diphthongs and syllables
+        ev_raw = [
+            {"t": 0.0, "v": 0, "d": 100.0},
+            {"t": 137.0, "v": 12, "d": 80.0},
+            {"t": 217.0, "v": 4, "d": 75.0},
+            {"t": 292.0, "v": 14, "d": 90.0},
+            {"t": 382.0, "v": 8, "d": 180.0},
+            {"t": 562.0, "v": 0, "d": 750.0},
+        ]
+        exp, t0, t1 = tts_sync._expand_sapi_events(ev_raw)
+        self.assertAlmostEqual(t0, 113.0)
+        self.assertGreater(t1, 560.0)
+        aligned, ranges = tts_sync._align_events_to_syllables(exp, [["eh"], ["alv", "oh", "oo"]])
+        self.assertEqual(len(ranges), 2)
+        self.assertEqual(aligned[-2]["vis"], "oh")
+        self.assertEqual(aligned[-1]["vis"], "oo")
+
+        html = ui.pronunciation_card_html(g_merge, uid="testcard", tts_bundle={"word": {"wav_b64": "QQ==", "dur_ms": 100, "keys": [], "syl_ranges": []}, "syllables": []})
         self.assertIn("Sounds like", html)
         self.assertIn("Slow", html)
-        self.assertIn("speechSynthesis", html)
-        self.assertIn("onboundary", html)
-        self.assertIn("wordBounds", html)
-        self.assertIn("VDUR", html)
+        self.assertIn("playSyncedAudio", html)
+        self.assertIn("audio.currentTime", html)
         self.assertIn("byoo", html)
         self.assertIn("luuks", html)
 

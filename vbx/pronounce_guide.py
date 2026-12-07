@@ -152,6 +152,25 @@ _ORTH_DIGRAPHS: List[Tuple[str, List[str]]] = [
 ]
 
 
+_ARPABET_TO_IPA: Dict[str, str] = {
+    "IY": "iː", "IH": "ɪ", "EY": "eɪ", "EH": "ɛ", "AE": "æ", "AA": "ɑː",
+    "AO": "ɔː", "AH": "ʌ", "AW": "aʊ", "AY": "aɪ", "OW": "oʊ", "OY": "ɔɪ",
+    "UW": "uː", "UH": "ʊ", "ER": "ɝ",
+    "P": "p", "B": "b", "T": "t", "D": "d", "K": "k", "G": "ɡ",
+    "F": "f", "V": "v", "TH": "θ", "DH": "ð", "S": "s", "Z": "z",
+    "SH": "ʃ", "ZH": "ʒ", "HH": "h", "CH": "tʃ", "JH": "dʒ",
+    "M": "m", "N": "n", "NG": "ŋ", "L": "l", "R": "ɹ", "W": "w", "Y": "j",
+}
+
+_IPA_ONSET_PAIRS = {
+    "pr", "pɹ", "pl", "br", "bɹ", "bl", "tr", "tɹ", "tw", "dr", "dɹ", "dw",
+    "kr", "kɹ", "kl", "kw", "gr", "gɹ", "ɡr", "ɡɹ", "gl", "ɡl",
+    "fr", "fɹ", "fl", "θr", "θɹ", "ʃr", "ʃɹ",
+    "sp", "st", "sk", "sm", "sn", "sl", "sw", "pj", "bj", "tj", "dj", "kj", "fj", "vj", "mj", "nj", "hj",
+}
+_IPA_ONSET_TRIPLES = {"spr", "spɹ", "spl", "str", "stɹ", "skr", "skɹ", "skw"}
+
+
 def _push_visemes(dst: List[str], seq: Sequence[str]) -> None:
     for v in seq:
         if v and (not dst or dst[-1] != v):
@@ -204,6 +223,35 @@ def _orth_visemes(syl: str, vowel_shape: str) -> List[str]:
     return out or [_VOWEL_SHAPE_TO_VISEME.get(vowel_shape, "uh")]
 
 
+def _orth_to_ipa_syl(syl: str) -> str:
+    """Convert an orthographic syllable respelling into valid IPA for SSML synthesis."""
+    s = re.sub(r"[^a-z]", "", syl.lower())
+    if not s:
+        return "ə"
+    dg_map = {
+        "th": "θ", "sh": "ʃ", "ch": "tʃ", "ph": "f", "wh": "w", "qu": "kw", "ng": "ŋ", "ck": "k",
+        "ee": "iː", "ea": "iː", "ie": "iː", "oo": "uː", "ou": "aʊ", "ow": "oʊ", "oa": "oʊ",
+        "ai": "eɪ", "ay": "eɪ", "ei": "eɪ", "ey": "eɪ", "au": "ɔː", "aw": "ɔː", "oi": "ɔɪ", "oy": "ɔɪ",
+        "uh": "ə", "ah": "ɑː", "eh": "ɛ", "ih": "ɪ", "oh": "oʊ", "er": "ɚ",
+    }
+    ch_map = {
+        "a": "æ", "e": "ɛ", "i": "ɪ", "o": "ɒ", "u": "ʌ", "y": "i",
+        "b": "b", "c": "k", "d": "d", "f": "f", "g": "ɡ", "h": "h", "j": "dʒ",
+        "k": "k", "l": "l", "m": "m", "n": "n", "p": "p", "r": "ɹ", "s": "s",
+        "t": "t", "v": "v", "w": "w", "x": "ks", "z": "z",
+    }
+    out = []
+    i = 0
+    while i < len(s):
+        if i + 2 <= len(s) and s[i : i + 2] in dg_map:
+            out.append(dg_map[s[i : i + 2]])
+            i += 2
+            continue
+        out.append(ch_map.get(s[i], ""))
+        i += 1
+    return "".join(out) or "ə"
+
+
 @dataclass
 class SoundsLikeGuide:
     word: str
@@ -215,6 +263,8 @@ class SoundsLikeGuide:
     source: str                 # honest provenance of transcription/respelling
     visemes: List[List[str]] = field(default_factory=list)  # per-syllable ordered articulatory sequence
     word_boundaries: List[Tuple[int, int]] = field(default_factory=list)  # [(char_idx, syl_idx), ...]
+    ipa_word: str = ""
+    ipa_syllables: List[str] = field(default_factory=list)
 
 
 def _strip_stress(ph: str) -> Tuple[str, Optional[int]]:
@@ -257,32 +307,41 @@ def _split_arpabet_syllables(phones: Sequence[str]) -> List[Tuple[List[str], str
     return out
 
 
-def _respell_arpabet_syl(onset: List[str], v_base: str, st: int, coda: List[str], bcp47: str) -> Tuple[str, str, List[str]]:
+def _format_ipa_word(ipa_syls: Sequence[str], stress: Sequence[int]) -> str:
+    parts = []
+    for isyl, st in zip(ipa_syls, stress):
+        mark = "ˈ" if st == 1 else ("ˌ" if st == 2 else "")
+        parts.append(f"{mark}{isyl}")
+    return ".".join(parts)
+
+
+def _respell_arpabet_syl(onset: List[str], v_base: str, st: int, coda: List[str], bcp47: str) -> Tuple[str, str, List[str], str]:
     o_str = "".join(_ARPABET_CONS.get(c, c.lower()) for c in onset)
     v_str, shape = _ARPABET_VOWELS.get(v_base, ("uh", "mid"))
     v_vis = list(_ARPABET_VOWEL_VISEMES.get(v_base, [_VOWEL_SHAPE_TO_VISEME.get(shape, "uh")]))
+    v_ipa = "ə" if (v_base == "AH" and st == 0) else ("ɚ" if (v_base == "ER" and st == 0) else _ARPABET_TO_IPA.get(v_base, "ə"))
 
     # Dialect-accurate realization rules over ARPABET
     if bcp47 in ("en-GB", "en-AU"):
         if v_base == "ER" and st == 0 and not coda:
-            v_str, shape, v_vis = "uh", "mid", ["uh"]
+            v_str, shape, v_vis, v_ipa = "uh", "mid", ["uh"], "ə"
         elif v_base == "AA" and coda and coda[0] == "R" and len(coda) == 1:
             coda = []
-            v_str, v_vis = "ah", ["wide"]
+            v_str, v_vis, v_ipa = "ah", ["wide"], "ɑː"
         elif v_base == "AO" and coda and coda[0] == "R" and len(coda) == 1:
             coda = []
-            v_str, v_vis = "aw", ["aw"]
+            v_str, v_vis, v_ipa = "aw", ["aw"], "ɔː"
         elif coda and coda[0] == "R" and len(coda) == 1:
             coda = []
     elif bcp47 == "en-IN":
         if v_base == "ER" and st == 0 and not coda:
-            v_str, shape, v_vis = "er", "mid", ["uh", "pal"]
+            v_str, shape, v_vis, v_ipa = "er", "mid", ["uh", "pal"], "ɚ"
         elif v_base == "AA" and not coda:
-            v_str, shape, v_vis = "ah", "wide", ["wide"]
+            v_str, shape, v_vis, v_ipa = "ah", "wide", ["wide"], "ɑː"
 
     c_str = "".join(_ARPABET_CONS.get(c, c.lower()) for c in coda)
     if coda == ["L"] and v_base == "AH" and st == 0 and o_str:
-        v_str, v_vis = "uh", ["uh"]
+        v_str, v_vis, v_ipa = "uh", ["uh"], "ə"
 
     vis: List[str] = []
     for c in onset:
@@ -298,45 +357,111 @@ def _respell_arpabet_syl(onset: List[str], v_base: str, st: int, coda: List[str]
     if onset and onset[0] in ("P", "B", "M") and shape == "mid":
         shape = "bilabial"
     chunk = f"{o_str}{v_str}{c_str}" or "uh"
-    return chunk, shape, (vis or [_VOWEL_SHAPE_TO_VISEME.get(shape, "uh")])
+    o_ipa = "".join(_ARPABET_TO_IPA.get(c, "") for c in onset)
+    c_ipa = "".join(_ARPABET_TO_IPA.get(c, "") for c in coda)
+    ipa_syl = f"{o_ipa}{v_ipa}{c_ipa}" or "ə"
+    return chunk, shape, (vis or [_VOWEL_SHAPE_TO_VISEME.get(shape, "uh")]), ipa_syl
+
+
+def _split_ipa_syllables(clean_ipa: str) -> Optional[List[Tuple[int, str]]]:
+    """Syllabify dotted or undotted IPA using explicit marks plus English maximal-onset splitting."""
+    # Strip tie bars (t͡ʃ -> tʃ, d͡ʒ -> dʒ) and non-segmental length/aspiration modifiers
+    s = clean_ipa.replace("\u0361", "").replace("\u035c", "")
+    s = s.replace("ː", "").replace("ˑ", "").replace("ʰ", "").replace("̃", "")
+    tokens: List[Tuple[str, str, int, bool]] = []  # (kind V|C, sym, stress_here, explicit_break_before)
+    pend_st = 0
+    pend_brk = False
+    i = 0
+    while i < len(s):
+        ch = s[i]
+        if ch == "ˈ":
+            pend_st, pend_brk = 1, True
+            i += 1
+            continue
+        if ch == "ˌ":
+            pend_st, pend_brk = 2, True
+            i += 1
+            continue
+        if ch in (".", "-", " "):
+            pend_brk = True
+            i += 1
+            continue
+        if ch == "\u0329":  # syllabic consonant mark, e.g. l̩, n̩
+            if tokens and tokens[-1][0] == "C":
+                prev = tokens.pop()
+                tokens.append(("V", "ə" + prev[1], prev[2] or pend_st, prev[3] or pend_brk))
+                pend_st, pend_brk = 0, False
+            i += 1
+            continue
+        matched_diph = False
+        for diph, _rep, _dsh in _IPA_DIPHTHONGS:
+            if s.startswith(diph, i):
+                tokens.append(("V", diph, pend_st, pend_brk))
+                pend_st, pend_brk = 0, False
+                i += len(diph)
+                matched_diph = True
+                break
+        if matched_diph:
+            continue
+        if s.startswith("tʃ", i) or s.startswith("dʒ", i):
+            tokens.append(("C", s[i : i + 2], pend_st, pend_brk))
+            pend_st, pend_brk = 0, False
+            i += 2
+            continue
+        if ch in _IPA_VOWELS:
+            tokens.append(("V", ch, pend_st, pend_brk))
+            pend_st, pend_brk = 0, False
+        elif ch in _IPA_CONS:
+            tokens.append(("C", ch, pend_st, pend_brk))
+            pend_st, pend_brk = 0, False
+        i += 1
+
+    v_idx = [k for k, t in enumerate(tokens) if t[0] == "V"]
+    if not v_idx:
+        return None
+    bounds = [0]
+    for idx in range(len(v_idx) - 1):
+        c_start = v_idx[idx] + 1
+        c_end = v_idx[idx + 1]
+        split_at = None
+        for k in range(c_start, c_end + 1):
+            if k < len(tokens) and tokens[k][3]:
+                split_at = k
+                break
+        if split_at is None:
+            cons = [tokens[k][1] for k in range(c_start, c_end)]
+            split_at = c_end
+            if len(cons) >= 3 and "".join(cons[-3:]) in _IPA_ONSET_TRIPLES:
+                split_at = c_end - 3
+            elif len(cons) >= 2 and "".join(cons[-2:]) in _IPA_ONSET_PAIRS:
+                split_at = c_end - 2
+            elif len(cons) >= 1:
+                split_at = c_end - 1
+        bounds.append(split_at)
+    bounds.append(len(tokens))
+
+    out: List[Tuple[int, str]] = []
+    for k in range(len(v_idx)):
+        a, b = bounds[k], bounds[k + 1]
+        st = max((tokens[j][2] for j in range(a, b)), default=0)
+        seg = "".join(tokens[j][1] for j in range(a, b))
+        out.append((st, seg))
+    return out
 
 
 def _parse_ipa_to_guide(word: str, ipa: str, accent_label: str, bcp47: str, source: str) -> Optional[SoundsLikeGuide]:
-    """Convert an IPA transcription string into clean 'Sounds like' syllable respelling."""
-    digits = pronounce.ipa_stress_digits(ipa)
-    if not digits:
-        return None
+    """Convert an IPA transcription string into clean 'Sounds like' syllable respelling & visemes."""
     clean = re.sub(r"\([^)]*\)", "", ipa.strip().strip("/[]"))
-    clean = clean.replace("ː", "").replace("ˑ", "").replace("ʰ", "").replace("̩", "")
-    # Split syllables using explicit IPA stress marks and dot breaks
-    raw_syls: List[Tuple[int, str]] = []
-    cur = []
-    cur_st = 0
-    for ch in clean:
-        if ch == "ˈ":
-            if cur:
-                raw_syls.append((cur_st, "".join(cur)))
-                cur = []
-            cur_st = 1
-        elif ch == "ˌ":
-            if cur:
-                raw_syls.append((cur_st, "".join(cur)))
-                cur = []
-            cur_st = 2
-        elif ch in (".", "-", " "):
-            if cur:
-                raw_syls.append((cur_st, "".join(cur)))
-                cur, cur_st = [], 0
-        else:
-            cur.append(ch)
-    if cur:
-        raw_syls.append((cur_st, "".join(cur)))
-
-    if len(raw_syls) != len(digits):
-        # Fallback if a single piece holds multiple vowel nuclei (e.g. "hə" vs "loʊ" without dot)
+    raw_syls = _split_ipa_syllables(clean)
+    if not raw_syls:
         return None
+    digits = [st for st, _seg in raw_syls]
+    if len(digits) == 1:
+        digits = [1]
+    elif 1 not in digits:
+        digits[0] = 1
 
-    chunks, shapes, visemes = [], [], []
+    chunks, shapes, visemes, ipa_syls = [], [], [], []
     for _st, seg in raw_syls:
         out_txt = []
         vis_seq: List[str] = []
@@ -378,20 +503,23 @@ def _parse_ipa_to_guide(word: str, ipa: str, accent_label: str, bcp47: str, sour
         chunks.append(txt)
         shapes.append(sh)
         visemes.append(vis_seq or [_VOWEL_SHAPE_TO_VISEME.get(sh, "uh")])
+        ipa_syls.append(re.sub(r"([iɑɔuɜ])(?!ː)", r"\1ː", seg) if seg else "ə")
 
     return SoundsLikeGuide(
         word=word,
         accent_label=accent_label,
         bcp47=bcp47,
         syllables=chunks,
-        stress=list(digits),
+        stress=digits,
         mouth_shapes=shapes,
         source=source,
         visemes=visemes,
+        ipa_word=_format_ipa_word(ipa_syls, digits),
+        ipa_syllables=ipa_syls,
     )
 
 
-def _match_wikt_ipa(entries: Sequence[dict], target_tags: Tuple[str, ...]) -> Optional[Tuple[str, str]]:
+def _match_wikt_ipa(entries: Sequence[dict], target_tags: Tuple[str, ...], allow_untagged: bool = False) -> Optional[Tuple[str, str]]:
     """Find best matching IPA entry from Wiktionary for the requested accent tags."""
     for tag in target_tags:
         tlow = tag.lower()
@@ -401,6 +529,19 @@ def _match_wikt_ipa(entries: Sequence[dict], target_tags: Tuple[str, ...]) -> Op
                 itags = " ".join(it.get("tags") or []).lower()
                 if tlow in itags and ipa and "-" not in ipa.strip("/[]"):
                     return ipa, f"Wiktionary IPA ({', '.join(it.get('tags') or [tag])})"
+    if allow_untagged:
+        for e in entries or []:
+            for it in e.get("ipa") or []:
+                ipa = it.get("ipa") or ""
+                tags_list = it.get("tags") or []
+                if (not tags_list) and ipa and "-" not in ipa.strip("/[]"):
+                    return ipa, "Wiktionary IPA"
+        for e in entries or []:
+            for it in e.get("ipa") or []:
+                ipa = it.get("ipa") or ""
+                if ipa and "-" not in ipa.strip("/[]"):
+                    tags_lbl = ", ".join(it.get("tags") or [])
+                    return ipa, (f"Wiktionary IPA ({tags_lbl})" if tags_lbl else "Wiktionary IPA")
     return None
 
 
@@ -426,6 +567,10 @@ def _lookup_word_phones(word: str, lex, pron, bcp47: str) -> Optional[List[str]]
             toks = pr.detail.split()
             if any(t[-1] in "012" for t in toks):
                 return toks
+        if getattr(pron, "use_g2p", False) and hasattr(pron, "_predict"):
+            pred = pron._predict(word)
+            if pred and getattr(pred, "detail", "") and any(ch in pred.detail for ch in "012"):
+                return pred.detail.split()
     return None
 
 
@@ -475,7 +620,7 @@ def build_sounds_like(
             entries = wikt.lookup(low)
         except Exception:  # noqa: BLE001
             entries = []
-        hit = _match_wikt_ipa(entries, tags)
+        hit = _match_wikt_ipa(entries, tags, allow_untagged=(lex is None or low not in lex))
         if hit:
             ipa_str, src = hit
             parsed = _parse_ipa_to_guide(w, ipa_str, accent_label, bcp47, src)
@@ -509,13 +654,14 @@ def build_sounds_like(
                 src_note = pr.source if pr else accent_label
 
     if syl_tuples:
-        chunks, digits, shapes, visemes = [], [], [], []
+        chunks, digits, shapes, visemes, ipa_syls = [], [], [], [], []
         for onset, v_base, st, coda in syl_tuples:
-            chunk, shape, vis = _respell_arpabet_syl(onset, v_base, st, coda, bcp47)
+            chunk, shape, vis, isyl = _respell_arpabet_syl(onset, v_base, st, coda, bcp47)
             chunks.append(chunk)
             digits.append(st)
             shapes.append(shape)
             visemes.append(vis)
+            ipa_syls.append(isyl)
         if override_stress_idx is not None and 1 <= override_stress_idx <= len(digits):
             digits = [1 if i == override_stress_idx else (2 if d == 1 else d) for i, d in enumerate(digits, 1)]
             src_note = f"WordKin predicted stress (Syl {override_stress_idx})"
@@ -526,6 +672,8 @@ def build_sounds_like(
             syllables=chunks, stress=digits, mouth_shapes=shapes,
             source=src_note or accent_label, visemes=visemes,
             word_boundaries=word_bounds,
+            ipa_word=_format_ipa_word(ipa_syls, digits),
+            ipa_syllables=ipa_syls,
         )
 
     # 3. Clean syllable fallback for coined/built words without full phoneme transcription
@@ -533,7 +681,7 @@ def build_sounds_like(
     n = max(1, len(syls))
     top = override_stress_idx if (override_stress_idx and 1 <= override_stress_idx <= n) else 1
     digits = [1 if i == top else 0 for i in range(1, n + 1)]
-    shapes, visemes = [], []
+    shapes, visemes, ipa_syls = [], [], []
     for s in syls:
         sl = s.lower()
         if any(v in sl for v in ("o", "u")):
@@ -546,8 +694,11 @@ def build_sounds_like(
             sh = "mid"
         shapes.append(sh)
         visemes.append(_orth_visemes(sl, sh))
+        ipa_syls.append(_orth_to_ipa_syl(sl))
     return SoundsLikeGuide(
         word=w, accent_label=accent_label, bcp47=bcp47,
         syllables=syls, stress=digits, mouth_shapes=shapes,
         source=f"WordKin predicted stress (Syl {top})", visemes=visemes,
+        ipa_word=_format_ipa_word(ipa_syls, digits),
+        ipa_syllables=ipa_syls,
     )
