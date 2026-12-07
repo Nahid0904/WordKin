@@ -2,6 +2,7 @@
 import hashlib
 import random
 import sys
+import time
 import traceback
 from pathlib import Path
 
@@ -111,25 +112,32 @@ def clean_ending(raw: str):
     return a if a.isalpha() and len(a) <= 12 else None
 
 
-if st.session_state.get("_preview_boot"):
-    md(ui.loading_screen(1.0))
-    _, _mid_btn, _ = st.columns([2, 1, 2])
-    with _mid_btn:
-        if st.button("Enter WordKin", type="primary", use_container_width=True, key="exit_loader_preview"):
-            st.session_state["_preview_boot"] = False
-            st.rerun()
-    st.stop()
+def _is_live_streamlit() -> bool:
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+        return get_script_run_ctx() is not None
+    except Exception:
+        return False
+
+
+def _boot_step(slot, frac: float, work=None, min_s: float = 0.36):
+    _slot_md(slot, ui.loading_screen(frac))
+    t0 = time.monotonic()
+    res = work() if work is not None else None
+    if _is_live_streamlit():
+        wait = min_s - (time.monotonic() - t0)
+        if wait > 0:
+            time.sleep(wait)
+    return res
+
 
 if not st.session_state.get("_booted"):
     _boot_slot = st.empty()
-    _slot_md(_boot_slot, ui.loading_screen(0.10))
-    lex = get_lexicon()
-    _slot_md(_boot_slot, ui.loading_screen(0.38))
-    wikt = get_wikt()
-    _slot_md(_boot_slot, ui.loading_screen(0.68))
-    morphy = get_morphy()
-    celex = get_celex()
-    _slot_md(_boot_slot, ui.loading_screen(0.92))
+    lex = _boot_step(_boot_slot, 0.10, get_lexicon)
+    wikt = _boot_step(_boot_slot, 0.38, get_wikt)
+    morphy = _boot_step(_boot_slot, 0.68, get_morphy)
+    celex = _boot_step(_boot_slot, 0.92, get_celex, min_s=0.30)
+    _boot_step(_boot_slot, 1.00, None, min_s=0.30)
     st.session_state["_booted"] = True
     _slot_clear(_boot_slot)
 else:
@@ -183,10 +191,16 @@ with st.sidebar:
                                       help="Adds extra definitions, examples, and synonyms.")
         use_g2p = st.checkbox("Predict stress for unlisted words", value=True,
                               help="Estimates pronunciation when a word is outside the dictionaries.")
+    st.markdown("#### Datasets used")
+    md(ui.dataset_acks([
+        ("CMU Pronouncing Dictionary", "English phoneme and syllable stress lookups, model fitting, and evaluation."),
+        ("Wiktionary (via Kaikki.org)", "Word definitions, parts of speech, etymology chains, IPA, and relation links."),
+        ("MorphyNet", "Derivational morphology pairs linking bases to derived word families."),
+        ("CELEX2 (LDC, optional)", "Curated stress variants and immediate morphological parses when installed locally."),
+        ("NLTK WordNet & wordfreq", "Optional extra definitions/synonyms and Zipf word-frequency weights."),
+        ("g2p_en (optional)", "Fallback neural pronunciation and stress predictor for unlisted or invented words."),
+    ]))
     st.caption("Tip: switch Light / Dark theme from the top-right menu -> Settings.")
-    if st.button("Loader preview", key="replay_loader_btn", use_container_width=True):
-        st.session_state["_preview_boot"] = True
-        st.rerun()
 
 zf = freq.zipf if use_freq else (lambda w: None)
 pron = Pronouncer(lex, wikt, use_g2p=use_g2p, celex=celex, use_online=True)

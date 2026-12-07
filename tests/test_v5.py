@@ -142,6 +142,9 @@ class TestOOVAndSilentOffline(unittest.TestCase):
         self.assertIn("Wiktionary", html)
         g = ui.guide_strip([("Step 1", "Start")])
         self.assertIn("Step 1", g)
+        ack = ui.dataset_acks([("CMU", "Stress lookups")])
+        self.assertIn("CMU", ack)
+        self.assertIn("Stress lookups", ack)
 
     def test_research_integrity_fixes(self):
         # 1. Source-specific family modes do not bleed across sources + multi-source provenance preserved
