@@ -369,16 +369,73 @@ if _pending_sync:
 
 
 # ---------- shared helpers ----------
-def build_bases(base, chosen):
+def build_bases(base, chosen, fam=None):
     bases = []
     lv = pron.feature(base, FEATURE)
     if lv is not None:
-        bases.append(model.Base(base, lv, "local", zf(base)))
+        bases.append(model.Base(base, lv, "local", zf(base), rel_type="local", source="local"))
     for r in chosen:
         v = pron.feature(r, FEATURE)
         if v is not None:
-            bases.append(model.Base(r, v, "remote", zf(r)))
+            rel = fam.relationship.get(r, "unspecified") if fam is not None else "unspecified"
+            src = fam.provenance.get(r, "unknown") if fam is not None else "unknown"
+            bases.append(model.Base(r, v, "remote", zf(r), rel_type=rel, source=src))
     return bases
+
+
+def _render_counterfactual_explorer(
+    target_word: str, bases: list[model.Base], n_new: int, params: model.Params,
+    *, heavy_penult: bool = False, syl_parts: Sequence[str] = (), key_prefix: str = "cf",
+) -> None:
+    remote_words = [b.word for b in bases if b.kind == "remote" and b.value is not None]
+    if not remote_words:
+        return
+    with st.expander("Counterfactual Lexical Family Explorer (what-if relationship ablation)", expanded=False):
+        st.caption(
+            "Simulate removing specific remote lexical relationships or evidence sources to measure each "
+            "relative's causal contribution to the predicted stress pattern."
+        )
+        c1, c2 = st.columns([2.2, 1.4])
+        drop_words = c1.multiselect(
+            "Remove specific remote relationships (simulate absence)",
+            remote_words,
+            default=[],
+            key=f"{key_prefix}_drop_{target_word}",
+        )
+        avail_srcs = sorted({b.source for b in bases if b.kind == "remote" and b.source != "unknown"})
+        drop_srcs = c2.multiselect(
+            "Or drop entire evidence sources",
+            avail_srcs,
+            default=[],
+            key=f"{key_prefix}_src_{target_word}",
+        )
+        removed = list(dict.fromkeys(
+            list(drop_words) + [b.word for b in bases if b.kind == "remote" and b.source in set(drop_srcs)]
+        ))
+        cf = counterfactual.counterfactual_family_explorer(
+            bases, int(n_new), FEATURE, params, heavy_penult=heavy_penult, excluded_words=removed,
+        )
+        md(ui.note("info", f"Causal summary — {target_word}", cf["summary"]))
+        svg = ui.counterfactual_family_graph_svg(target_word, cf, syl_parts=syl_parts)
+        if svg:
+            md(svg)
+        if cf["impacts"]:
+            imp_df = pd.DataFrame([
+                {
+                    "Relative": r["word"],
+                    "Votes syl": r["value"],
+                    "Relationship": r["rel_type"],
+                    "Source": r["source"],
+                    "Weight": round(float(r["weight"]), 2),
+                    "Without it -> Syl": r["without_top"],
+                    "ΔP on winner": f"{(-r['delta_p_winner']):+.1%}",
+                    "Flips winner?": "Yes" if r["flips"] else "No",
+                    "Shapley": f"{r['shapley_share']:.0%}",
+                    "Status": "Removed" if r["removed"] else "Active",
+                }
+                for r in cf["impacts"]
+            ])
+            st.dataframe(imp_df, hide_index=True)
 
 
 def first_meaning(word):
@@ -446,12 +503,17 @@ tabs = (
 def tab_home():
     acc_info = model.load_model_accuracies()
     sys_acc = acc_info.get("cv_accuracy")
+    bmarks = acc_info.get("benchmarks") or {}
+    broad_bm = bmarks.get("broad_exploratory") or {}
+    broad_acc = broad_bm.get("cv_accuracy")
     md(ui.kpi_row([
         ("22 words (sample)" if lex.is_sample else f"{len(lex):,}", "Pronounced words ready"),
         ("1.5M+" if wikt else "Optional", "Wiktionary entries & origins"),
         ("MorphyNet" if morphy else "Spelling", "Word-family links"),
         (f"{sys_acc:.1%}" if sys_acc is not None else "Any word",
-         f"Overall system accuracy ({acc_info.get('n', 0):,} CV cases)" if sys_acc is not None else "Works even on coined words"),
+         f"Dictionary-backed CV ({acc_info.get('n', 0):,} cases; broad {broad_acc:.1%})"
+         if (sys_acc is not None and broad_acc is not None)
+         else (f"Overall system accuracy ({acc_info.get('n', 0):,} CV cases)" if sys_acc is not None else "Works even on coined words")),
     ]))
 
     md(ui.feature_cards([
@@ -486,7 +548,7 @@ def tab_home():
         fam_demo.relatives,
         demo_aff,
     )
-    bases = build_bases(demo_base, rels[:8])
+    bases = build_bases(demo_base, rels[:8], fam=fam_demo)
     actual = discovery.find_derivative(demo_base, demo_aff, lex)
     n = (lex.n_syl(actual) if actual else None) or max(1, (pron.n_syl(demo_base) or 1) + discovery.estimate_added_syllables(demo_aff))
     demo_params, demo_meta = model.load_fitted_params(demo_aff)
@@ -616,6 +678,24 @@ def tab_lookup():
             )
         else:
             md(ui.note("info", "Standalone word", "No close relatives were found in the dictionary."))
+
+    if p and rel:
+        w_bases = [model.Base(word, phonology.FEATURES[FEATURE](p.phones), "local", zf(word), rel_type="local", source="local")]
+        for r in rel[:8]:
+            rv = pron.feature(r, FEATURE)
+            if rv is not None:
+                w_bases.append(model.Base(
+                    r, rv, "remote", zf(r),
+                    rel_type=fam.relationship.get(r, "unspecified"),
+                    source=fam.provenance.get(r, "unknown"),
+                ))
+        w_params, _ = model.load_fitted_params()
+        _render_counterfactual_explorer(
+            word, w_bases, len(p.digits), w_params,
+            heavy_penult=model.has_heavy_penult(word),
+            syl_parts=syllables.syllabify_word(word, len(p.digits)),
+            key_prefix="lookup_cf",
+        )
 
     seen = set()
     etym_shown = False
@@ -761,6 +841,13 @@ def _render_family_prediction(
         except ValueError as e:
             md(ui.note("warn", "Cannot analyze influence", str(e)))
 
+    _render_counterfactual_explorer(
+        combined_word, bases, int(n_new), params,
+        heavy_penult=model.has_heavy_penult(combined_word, eq_affix),
+        syl_parts=syl_parts,
+        key_prefix="fam_cf",
+    )
+
     with st.expander("What do these words mean?"):
         rows = []
         for w in meaning_words:
@@ -875,7 +962,7 @@ def _tab_family_merge():
             st.caption(f"Compound calibration: n={comp_meta['n_cases']:,} CMU+Wiktionary noun compounds (left-stress rate {comp_meta['left_stress_rate']:.1%}, CV {comp_meta['cv_accuracy']:.0%}).")
 
     bases, _ = compose.build_merge_voters(w1, w2, n1, s1, n2, s2, chosen1, chosen2, pron, FEATURE, zf)
-    hp_flag = model.has_heavy_penult(combined_word, affix)
+    hp_flag = model.has_heavy_penult(combined_word, "")
     try:
         pred = model.predict(bases, int(n_new), FEATURE, params, heavy_penult=hp_flag)
     except ValueError as e:
@@ -1030,14 +1117,18 @@ def tab_family():
     bases: list[model.Base] = []
     lv = pron.feature(base, FEATURE)
     if lv is not None:
-        bases.append(model.Base(base, lv + n_pre, "local", zf(base)))
+        bases.append(model.Base(base, lv + n_pre, "local", zf(base), rel_type="local", source="local"))
     for r in chosen:
         v = pron.feature(r, FEATURE)
         if v is not None:
             pos_v = v if (prefix and r.startswith(prefix)) else (v + n_pre)
-            bases.append(model.Base(r, pos_v, "remote", zf(r)))
+            bases.append(model.Base(
+                r, pos_v, "remote", zf(r),
+                rel_type=fam.relationship.get(r, "unspecified"),
+                source=fam.provenance.get(r, "unknown"),
+            ))
     if prefix and pre_rate >= 0.35:
-        bases.append(model.Base(f"{prefix}-", 1, "remote", None))
+        bases.append(model.Base(f"{prefix}-", 1, "remote", None, rel_type="morphological", source="prefix_prior"))
 
     hp_flag = model.has_heavy_penult(combined_word, affix)
     try:
@@ -1124,12 +1215,14 @@ def tab_compare():
             zipf_fn=freq.zipf if use_freq else None,
             verified_store=vstore,
             concordance_only=concordance_only,
+            exclude_spelling_remotes=concordance_only,
         )
         total = len(cases)
         if total > max_cases:
             cases = random.Random(0).sample(cases, max_cases)
         res = (compare.compare_all(
             cases, FEATURE, use_freq=use_freq,
+            include_rel_model=True,
             progress=lambda f, msg: _slot_md(
                 pbar, ui.progress_bar(0.48 + 0.44 * f, f"Evaluating models on {len(cases)} cases", msg)
             ),
@@ -1209,14 +1302,17 @@ def tab_compare():
 
     with st.expander("Detailed numbers & head-to-head table"):
         show = df.rename(columns={
-            "model": "Theory", "n": "Cases", "cv_accuracy": "CV accuracy",
+            "model": "Theory", "n": "Cases", "fit_procedure": "Procedure",
+            "cv_accuracy": "CV accuracy",
             "cv_ci_low": "Low (95%)", "cv_ci_high": "High (95%)",
-            "cv_loglik": "Log-likelihood", "fit_accuracy": "In-sample fit (descriptive)",
+            "cv_loglik": "Log-likelihood",
+            "fit_accuracy": "In-sample fit (matched proc.)",
+            "global_fit_accuracy": "Global fit (descriptive)",
             "w_nonfinal": "w_nonfinal", "w_left_lapse": "w_left_lapse",
         })
-        cols = [c for c in ["Theory", "Cases", "CV accuracy", "Low (95%)", "High (95%)", "Log-likelihood", "In-sample fit (descriptive)", "w_nonfinal", "w_left_lapse"] if c in show]
+        cols = [c for c in ["Theory", "Cases", "Procedure", "CV accuracy", "Low (95%)", "High (95%)", "Log-likelihood", "In-sample fit (matched proc.)", "Global fit (descriptive)", "w_nonfinal", "w_left_lapse"] if c in show]
         st.dataframe(show[cols].round(3), hide_index=True)
-        st.caption("Full-data in-sample fit is descriptive only; read model generalization from held-out CV accuracy and paired comparisons. Even dictionary-concordance sets are automated until reviewed by a linguist.")
+        st.caption("Held-out CV and matched-procedure in-sample fit both use the same hierarchical/single-affix family; global fit is shown separately for transparency. High-concordance dictionary mode excludes spelling guesses.")
         if paired:
             pdf = pd.DataFrame(paired).rename(columns={"a": "Theory A", "b": "Theory B", "mean": "A - B",
                                                        "low": "Low (95%)", "high": "High (95%)", "clear": "Clear gap?"})
@@ -1225,7 +1321,7 @@ def tab_compare():
     cases = out["cases"]
     oof_map = out.get("oof") or {}
     if cases and (oof_map or out["fitted"]):
-        with st.expander("Inspect a single word's predictions (out-of-fold)"):
+        with st.expander("Inspect a single word's predictions & counterfactual graph (out-of-fold)"):
             pick = st.selectbox("Word", [c.derivative for c in cases])
             case = next(c for c in cases if c.derivative == pick)
             oof_fit = oof_map.get(case.derivative) or out["fitted"]
@@ -1235,6 +1331,13 @@ def tab_compare():
             st.dataframe(pd.DataFrame(rep["rows"]).rename(columns={
                 "theory": "Theory", "predicts": "Predicts syllable", "chance_of_top": "Top probability",
                 "chance_of_observed": "Observed probability", "correct": "Correct?"}).round(3), hide_index=True)
+            cf_param = oof_fit.get("voting_rel") or oof_fit.get("voting") or model.Params()
+            _render_counterfactual_explorer(
+                pick, case.bases, case.n_new, cf_param,
+                heavy_penult=case.heavy_penult,
+                syl_parts=syllables.syllabify_word(pick, case.n_new),
+                key_prefix="cmp_cf",
+            )
 
 
 # ---------- tab: discover ----------

@@ -29,10 +29,14 @@ def _row_by(rows, label: str) -> dict:
 
 def analyze_suffix(affix: str, lex, wikt, morphy, celex, vstore: dict) -> dict:
     rows = discovery.scan_affix(lex, affix, FEATURE, wikt=wikt, morphy=morphy, celex=celex, verified_store=vstore)
-    cases = compare.rows_to_cases(rows, only_split=True, drop_ambiguous=True, concordance_only=True, verified_store=vstore)
+    cases = compare.rows_to_cases(
+        rows, only_split=True, drop_ambiguous=True,
+        concordance_only=True, exclude_spelling_remotes=True, verified_store=vstore,
+    )
     row_by_deriv = {r.derivative: r for r in rows}
 
-    res = compare.compare_all(cases, FEATURE)
+    res = compare.compare_all(cases, FEATURE, include_rel_model=True)
+    rrow = _row_by(res["rows"], compare.ALL_MODELS["voting_rel"])
     vrow = _row_by(res["rows"], compare.MODELS["voting"])
     lrow = _row_by(res["rows"], compare.MODELS["local_only"])
     mrow = _row_by(res["rows"], compare.MODELS["markedness"])
@@ -55,10 +59,10 @@ def analyze_suffix(affix: str, lex, wikt, morphy, celex, vstore: dict) -> dict:
 
     for c in cases:
         groups.append(c.group)
-        vp = oof.get(c.derivative, {}).get("voting") or compare.params_from_rows(res["rows"]).get("voting") or model.Params()
-        lp = oof.get(c.derivative, {}).get("local_only") or compare.params_from_rows(res["rows"]).get("local_only") or model.Params(w_remote=0.0)
-        pr_v = model.predict(c.bases, c.n_new, FEATURE, vp)
-        pr_l = model.predict(c.bases, c.n_new, FEATURE, lp)
+        vp = oof.get(c.derivative, {}).get("voting_rel") or oof.get(c.derivative, {}).get("voting") or model.Params()
+        lp = oof.get(c.derivative, {}).get("local_only") or model.Params(w_remote=0.0)
+        pr_v = model.predict(c.bases, c.n_new, FEATURE, vp, heavy_penult=c.heavy_penult)
+        pr_l = model.predict(c.bases, c.n_new, FEATURE, lp, heavy_penult=c.heavy_penult)
         pv, pl = pr_v.top, pr_l.top
         hit_v, hit_l = int(pv == c.actual), int(pl == c.actual)
         voting_hits.append(hit_v)
@@ -120,6 +124,7 @@ def analyze_suffix(affix: str, lex, wikt, morphy, celex, vstore: dict) -> dict:
             "n_raw_rows": len(rows),
             "n": len(cases),
             "n_families": int(res["n_families"]),
+            "rel_acc": round(float(rrow.get("cv_accuracy", float("nan"))), 4),
             "voting_acc": round(float(vrow.get("cv_accuracy", float("nan"))), 4),
             "voting_ci": [round(float(vrow.get("cv_ci_low", float("nan"))), 4), round(float(vrow.get("cv_ci_high", float("nan"))), 4)],
             "local_acc": round(float(lrow.get("cv_accuracy", float("nan"))), 4),
@@ -168,7 +173,7 @@ def main() -> None:
         s = out["summary"]
         print(
             f"-{s['affix']:4s} | n={s['n']:3d} | fam={s['n_families']:3d} | "
-            f"Vote={s['voting_acc']:.1%} [{s['voting_ci'][0]:.1%},{s['voting_ci'][1]:.1%}] | "
+            f"RelVote={s['rel_acc']:.1%} | Vote={s['voting_acc']:.1%} [{s['voting_ci'][0]:.1%},{s['voting_ci'][1]:.1%}] | "
             f"Loc={s['local_acc']:.1%} | dAcc={s['diff_acc_mean']:+.1%} [{s['diff_acc_ci'][0]:+.1%},{s['diff_acc_ci'][1]:+.1%}] | "
             f"locOK={s['pred_local_correct']} remOK={s['pred_remote_correct']} mrkOK={s['pred_markedness_correct']} "
             f"neither={s['neither_matches']} conflictRem={s['conflicting_remotes']}",
@@ -180,14 +185,14 @@ def main() -> None:
                 pooled_cases.append(c)
 
     # Pooled paired accuracy CI (reproduces 1,977 dataset)
-    pooled_res = compare.compare_all(pooled_cases, FEATURE)
+    pooled_res = compare.compare_all(pooled_cases, FEATURE, include_rel_model=True)
     poof = pooled_res["oof_by_case"]
     p_vh, p_lh, p_gr = [], [], []
     for c in pooled_cases:
-        vp = poof[c.derivative]["voting"]
+        vp = poof[c.derivative]["voting_rel"]
         lp = poof[c.derivative]["local_only"]
-        p_vh.append(int(model.predict(c.bases, c.n_new, FEATURE, vp).top == c.actual))
-        p_lh.append(int(model.predict(c.bases, c.n_new, FEATURE, lp).top == c.actual))
+        p_vh.append(int(model.predict(c.bases, c.n_new, FEATURE, vp, heavy_penult=c.heavy_penult).top == c.actual))
+        p_lh.append(int(model.predict(c.bases, c.n_new, FEATURE, lp, heavy_penult=c.heavy_penult).top == c.actual))
         p_gr.append(c.group)
     pooled_diff = compare.paired_difference(p_vh, p_lh, p_gr)
     pooled_summary = {

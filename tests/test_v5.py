@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from vbx import compare, compose, discovery, lexicon, model, pronounce_guide, tts_sync, ui, wiktionary, config
+from vbx import compare, compose, counterfactual, discovery, lexicon, model, pronounce_guide, tts_sync, ui, wiktionary, config
 
 
 class TestConstraintsAndFittedParams(unittest.TestCase):
@@ -33,7 +33,7 @@ class TestConstraintsAndFittedParams(unittest.TestCase):
         self.assertEqual(br3["left_lapse"], 0.0)
 
     def test_predict_applies_nonfinal_and_left_lapse_weights(self):
-        bases = [model.Base("test", "local", 3, "test")]
+        bases = [model.Base("test", 3, "local", None)]
         p_no_nf = model.Params(w_local=1.0, w_remote=0.0, w_mark=1.0, w_nonfinal=0.0, w_left_lapse=0.0)
         p_with_nf = model.Params(w_local=1.0, w_remote=0.0, w_mark=1.0, w_nonfinal=3.0, w_left_lapse=0.5)
         r0 = model.predict(bases, 3, "stress_from_left", p_no_nf)
@@ -41,6 +41,36 @@ class TestConstraintsAndFittedParams(unittest.TestCase):
         self.assertLess(r1.probs[3], r0.probs[3])
         self.assertIn("nonfinality", r1.breakdown[3]["constraints"])
         self.assertIn("left_lapse", r1.breakdown[3]["constraints"])
+
+        with self.assertRaises(TypeError):
+            model.Base("test", "local", 3, "test")  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            model.Base("test", 1, "badkind")
+
+    def test_relationship_weights_and_counterfactual_explorer(self):
+        bases = [
+            model.Base("remedy", 1, "local", None, rel_type="local", source="local"),
+            model.Base("remedial", 2, "remote", None, rel_type="morphological", source="wiktionary"),
+            model.Base("remediless", 1, "remote", None, rel_type="orthographic", source="spelling"),
+        ]
+        # Relationship-aware params give Wiktionary morphology weight 2.5 and spelling 0.0
+        p = model.Params(w_local=1.0, w_remote=0.4, w_wikt=2.5, w_spelling=0.0, w_mark=0.2)
+        pr = model.predict(bases, 4, "stress_from_left", p)
+        self.assertEqual(pr.top, 2)
+        self.assertEqual(pr.breakdown[1]["votes"].get("remediless"), 0.0)
+
+        cf = counterfactual.counterfactual_family_explorer(
+            bases, 4, "stress_from_left", p, excluded_words=["remedial"],
+        )
+        self.assertEqual(cf["baseline_top"], 2)
+        self.assertEqual(cf["cf_top"], 1)
+        remedial_imp = next(r for r in cf["impacts"] if r["word"] == "remedial")
+        self.assertTrue(remedial_imp["flips"])
+        self.assertEqual(remedial_imp["source"], "wiktionary")
+
+        svg = ui.counterfactual_family_graph_svg("remediable", cf, syl_parts=["re", "me", "di", "a"])
+        self.assertIn("REMOVED", svg)
+        self.assertIn("Baseline:", svg)
 
     def test_load_fitted_params_from_json(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -152,6 +182,9 @@ class TestConcordanceAndCompareFreeParams(unittest.TestCase):
         _, per_aff = compare.fit_hierarchical(cases, "stress_from_left", "voting")
         self.assertIn("ion", per_aff)
         self.assertIn("ment", per_aff)
+        rel_res = compare.compare_all(merged, "stress_from_left", include_rel_model=True)
+        self.assertEqual(rel_res["fit_procedure"], "hierarchical")
+        self.assertEqual(len(rel_res["rows"]), 5)
 
 
 class _StubWikt:

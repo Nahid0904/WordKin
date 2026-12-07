@@ -30,8 +30,16 @@ MODELS = {
     "local_only": "Local base only",
     "markedness": "Markedness only",
 }
+ALL_MODELS = {
+    "voting_rel": "Voting Bases (relationship-aware)",
+    **MODELS,
+}
 FREE = {
     "voting": ["w_local", "w_remote", "w_mark", "w_nonfinal", "w_left_lapse", "w_need_penult", "w_avoid_penult", "w_heavy_penult"],
+    "voting_rel": [
+        "w_local", "w_wikt", "w_morphynet", "w_celex", "w_related", "w_verified",
+        "w_mark", "w_nonfinal", "w_left_lapse", "w_need_penult", "w_avoid_penult", "w_heavy_penult",
+    ],
     "local_only": ["w_local", "w_mark", "w_nonfinal", "w_left_lapse", "w_need_penult", "w_avoid_penult", "w_heavy_penult"],
     "markedness": ["w_mark", "w_nonfinal", "w_left_lapse", "w_need_penult", "w_avoid_penult", "w_heavy_penult"],
 }
@@ -131,13 +139,13 @@ def rows_to_cases(
     zipf_fn: Optional[Callable[[str], Optional[float]]] = None,
     verified_store: Optional[dict] = None,
     concordance_only: bool = False,
+    exclude_spelling_remotes: Optional[bool] = None,
 ) -> List[Case]:
     groups = _build_family_groups(rows, verified_store=verified_store)
     cases = []
     z = zipf_fn or (lambda w: None)
+    drop_spell = concordance_only if exclude_spelling_remotes is None else bool(exclude_spelling_remotes)
     for r in rows:
-        if only_split and not r.split:
-            continue
         if drop_ambiguous and r.ambiguous:
             continue
         if concordance_only:
@@ -147,8 +155,16 @@ def rows_to_cases(
             has_dict_remote = any(r.remote_src.get(w, "spelling") != "spelling" for w, _v in r.remote)
             if not has_dict_remote:
                 continue
-        bases = [Base(r.base, r.base_value, "local", z(r.base))] + \
-                [Base(w, v, "remote", z(w)) for w, v in r.remote]
+        rem_bases = []
+        for w, v in r.remote:
+            src = r.remote_src.get(w, "spelling")
+            if drop_spell and src == "spelling":
+                continue
+            rel = r.remote_rel.get(w, "orthographic" if src == "spelling" else "morphological")
+            rem_bases.append(Base(w, v, "remote", z(w), rel_type=rel, source=src))
+        if only_split and not any(b.value != r.base_value for b in rem_bases):
+            continue
+        bases = [Base(r.base, r.base_value, "local", z(r.base), rel_type="local", source=r.base_evidence or "local")] + rem_bases
         cases.append(Case(
             r.derivative, r.derived_value, bases, r.n_new,
             groups.get(r.derivative, stem_root(r.base)),
@@ -174,6 +190,12 @@ def make_params(model: str, vec: Dict[str, float], base: Params) -> Params:
         p.w_remote = 0.0
     elif model == "markedness":
         p.w_local = p.w_remote = 0.0
+    elif model == "voting_rel":
+        if p.w_spelling is None:
+            p.w_spelling = 0.0
+        for attr in ("w_wikt", "w_morphynet", "w_celex", "w_related", "w_verified"):
+            if getattr(p, attr) is None:
+                setattr(p, attr, p.w_remote)
     for k, v in vec.items():
         setattr(p, k, v)
     return p
@@ -183,16 +205,16 @@ def params_from_rows(rows: Sequence[Dict[str, object]], base: Optional[Params] =
     """Rebuild each theory's fitted Params from compare_all rows."""
     base = base or Params()
     out = {}
-    for key, label in MODELS.items():
+    for key, label in ALL_MODELS.items():
         row = next((r for r in rows if r.get("model") == label), None)
         if row:
-            vec = {n: row[n] for n in FREE[key] + ["w_freq"] if row.get(n) is not None}
+            vec = {n: row[n] for n in FREE[key] + ["w_freq", "w_spelling"] if row.get(n) is not None}
             out[key] = make_params(key, vec, base)
     return out
 
 
 def _compile_fast_eval(cases: Sequence[Case], feature: str, base: Params):
-    """Precompute linear per-candidate counts and unit markedness violations for fast exact log-likelihood."""
+    """Precompute linear per-candidate counts by relationship source and unit markedness violations."""
     unit = Params(
         w_mark=1.0, w_nonfinal=1.0, w_left_lapse=1.0,
         w_need_penult=1.0, w_avoid_penult=1.0, w_heavy_penult=1.0,
@@ -206,22 +228,46 @@ def _compile_fast_eval(cases: Sequence[Case], feature: str, base: Params):
             missing += 1
             continue
         actual_idx = cands.index(c.actual)
-        local_cnt = [0.0] * len(cands)
-        remote_cnt = [0.0] * len(cands)
-        rv_vec = [0.0] * len(cands)
-        nf_vec = [0.0] * len(cands)
-        ll_vec = [0.0] * len(cands)
-        np_vec = [0.0] * len(cands)
-        ap_vec = [0.0] * len(cands)
-        hp_vec = [0.0] * len(cands)
+        k = len(cands)
+        local_cnt = [0.0] * k
+        remote_cnt = [0.0] * k
+        wikt_cnt = [0.0] * k
+        morphy_cnt = [0.0] * k
+        celex_cnt = [0.0] * k
+        rel_cnt = [0.0] * k
+        ver_cnt = [0.0] * k
+        other_cnt = [0.0] * k
+        rv_vec = [0.0] * k
+        nf_vec = [0.0] * k
+        ll_vec = [0.0] * k
+        np_vec = [0.0] * k
+        ap_vec = [0.0] * k
+        hp_vec = [0.0] * k
         idx_map = {cand: i for i, cand in enumerate(cands)}
         for b in usable:
             i = idx_map.get(b.value)
-            if i is not None:
-                if b.kind == "local":
-                    local_cnt[i] += 1.0
+            if i is None:
+                continue
+            if b.kind == "local":
+                local_cnt[i] += 1.0
+            else:
+                remote_cnt[i] += 1.0
+                src = (b.source or "unknown").lower()
+                rel = (b.rel_type or "unspecified").lower()
+                if src == "verified" or rel == "verified":
+                    ver_cnt[i] += 1.0
+                elif src == "spelling" or rel == "orthographic":
+                    pass  # spelling_weight = 0 in voting_rel
+                elif rel == "related-term":
+                    rel_cnt[i] += 1.0
+                elif src == "wiktionary":
+                    wikt_cnt[i] += 1.0
+                elif src == "morphynet":
+                    morphy_cnt[i] += 1.0
+                elif src == "celex":
+                    celex_cnt[i] += 1.0
                 else:
-                    remote_cnt[i] += 1.0
+                    other_cnt[i] += 1.0
         for i, cand in enumerate(cands):
             mb = markedness_breakdown(feature, cand, c.n_new, unit, heavy_penult=c.heavy_penult)
             rv_vec[i] = -mb["right_lapse"]
@@ -230,7 +276,11 @@ def _compile_fast_eval(cases: Sequence[Case], feature: str, base: Params):
             np_vec[i] = -mb["need_penult"]
             ap_vec[i] = -mb["avoid_penult"]
             hp_vec[i] = -mb["heavy_penult"]
-        compiled.append((actual_idx, local_cnt, remote_cnt, rv_vec, nf_vec, ll_vec, np_vec, ap_vec, hp_vec))
+        compiled.append((
+            actual_idx, local_cnt, remote_cnt,
+            wikt_cnt, morphy_cnt, celex_cnt, rel_cnt, ver_cnt, other_cnt,
+            rv_vec, nf_vec, ll_vec, np_vec, ap_vec, hp_vec,
+        ))
     return compiled, missing
 
 
@@ -260,10 +310,21 @@ def fit(cases: Sequence[Case], feature: str, model: str, base: Optional[Params] 
         def obj(vec):
             if model == "local_only":
                 wl, wr = vec.get("w_local", base_wl), 0.0
+                is_rel = False
             elif model == "markedness":
                 wl, wr = 0.0, 0.0
+                is_rel = False
+            elif model == "voting_rel":
+                wl, wr = vec.get("w_local", base_wl), base_wr
+                ww = vec.get("w_wikt", wr)
+                wmo = vec.get("w_morphynet", wr)
+                wcx = vec.get("w_celex", wr)
+                wrl = vec.get("w_related", wr)
+                wv = vec.get("w_verified", wr)
+                is_rel = True
             else:
                 wl, wr = vec.get("w_local", base_wl), vec.get("w_remote", base_wr)
+                is_rel = False
             wm = vec.get("w_mark", base_wm)
             wnf = vec.get("w_nonfinal", base_wnf)
             wll = vec.get("w_left_lapse", base_wll)
@@ -271,14 +332,23 @@ def fit(cases: Sequence[Case], feature: str, model: str, base: Optional[Params] 
             wap = vec.get("w_avoid_penult", base_wap)
             whp = vec.get("w_heavy_penult", base_whp)
             tot_ll = miss_ll
-            for actual_idx, l_c, r_c, rv, nf, llv, npv, apv, hpv in compiled:
+            for actual_idx, l_c, r_c, wk_c, mo_c, cx_c, rl_c, vr_c, ot_c, rv, nf, llv, npv, apv, hpv in compiled:
                 k = len(l_c)
-                scores = [
-                    wl * l_c[i] + wr * r_c[i]
-                    - wm * rv[i] - wnf * nf[i] - wll * llv[i]
-                    - wnp * npv[i] - wap * apv[i] - whp * hpv[i]
-                    for i in range(k)
-                ]
+                if is_rel:
+                    scores = [
+                        wl * l_c[i] + ww * wk_c[i] + wmo * mo_c[i] + wcx * cx_c[i]
+                        + wrl * rl_c[i] + wv * vr_c[i] + wr * ot_c[i]
+                        - wm * rv[i] - wnf * nf[i] - wll * llv[i]
+                        - wnp * npv[i] - wap * apv[i] - whp * hpv[i]
+                        for i in range(k)
+                    ]
+                else:
+                    scores = [
+                        wl * l_c[i] + wr * r_c[i]
+                        - wm * rv[i] - wnf * nf[i] - wll * llv[i]
+                        - wnp * npv[i] - wap * apv[i] - whp * hpv[i]
+                        for i in range(k)
+                    ]
                 m = max(scores)
                 exps = [math.exp(s - m) for s in scores]
                 p_act = exps[actual_idx] / sum(exps)
@@ -296,15 +366,18 @@ def fit(cases: Sequence[Case], feature: str, model: str, base: Optional[Params] 
             return (-ev["loglik"] / n_cases) + reg_pen
 
     starts = [
-        {"w_local": 1.5, "w_remote": 0.5, "w_mark": 1.2, "w_nonfinal": 2.0, "w_left_lapse": 0.8,
+        {"w_local": 1.5, "w_remote": 0.5, "w_wikt": 0.7, "w_morphynet": 0.5, "w_celex": 0.8, "w_related": 0.2, "w_verified": 1.0,
+         "w_mark": 1.2, "w_nonfinal": 2.0, "w_left_lapse": 0.8,
          "w_need_penult": 0.0, "w_avoid_penult": 0.0, "w_heavy_penult": 0.5, "w_freq": 0.0},
-        {"w_local": 1.0, "w_remote": 0.0, "w_mark": 0.5, "w_nonfinal": 1.0, "w_left_lapse": 0.0,
+        {"w_local": 1.0, "w_remote": 0.0, "w_wikt": 0.2, "w_morphynet": 0.1, "w_celex": 0.3, "w_related": 0.0, "w_verified": 0.5,
+         "w_mark": 0.5, "w_nonfinal": 1.0, "w_left_lapse": 0.0,
          "w_need_penult": 2.0, "w_avoid_penult": 0.0, "w_heavy_penult": 1.0, "w_freq": 0.0},
-        {"w_local": 2.0, "w_remote": 1.0, "w_mark": 2.0, "w_nonfinal": 2.0, "w_left_lapse": 1.0,
+        {"w_local": 2.0, "w_remote": 1.0, "w_wikt": 1.2, "w_morphynet": 0.8, "w_celex": 1.2, "w_related": 0.4, "w_verified": 1.5,
+         "w_mark": 2.0, "w_nonfinal": 2.0, "w_left_lapse": 1.0,
          "w_need_penult": 0.0, "w_avoid_penult": 1.5, "w_heavy_penult": 1.0, "w_freq": 0.5},
     ]
     if prior:
-        starts.insert(0, {k: float(prior.get(k, 0.0)) for k in names})
+        starts = [{k: float(prior.get(k, 0.0) or 0.0) for k in names}, starts[0]]
     best_vec, best_val = None, math.inf
     for st in starts:
         vec = {k: st.get(k, 0.0) for k in names}
@@ -456,6 +529,20 @@ def baseline_copy_base(cases: Sequence[Case]) -> Dict[str, object]:
             "ci": bootstrap_ci(hits, groups), "hits": hits}
 
 
+def _evaluate_hierarchical(
+    cases: Sequence[Case], feature: str, global_params: Params, per_affix: Dict[str, Params]
+) -> Dict[str, object]:
+    if not cases:
+        return {"n": 0, "accuracy": float("nan"), "loglik": float("nan"), "hits": [], "lls": []}
+    hits, lls = [], []
+    for c in cases:
+        p = per_affix.get(c.affix, global_params)
+        pred = predict(c.bases, c.n_new, feature, p, heavy_penult=c.heavy_penult)
+        hits.append(int(pred.top == c.actual))
+        lls.append(math.log(max(pred.probs.get(c.actual, 0.0), FLOOR)))
+    return {"n": len(cases), "accuracy": sum(hits) / len(hits), "loglik": sum(lls), "hits": hits, "lls": lls}
+
+
 def compare_all(
     cases: Sequence[Case],
     feature: str,
@@ -464,15 +551,28 @@ def compare_all(
     base: Optional[Params] = None,
     use_freq: bool = False,
     progress: Optional[Callable[[float, str], None]] = None,
+    include_rel_model: bool = False,
 ) -> Dict[str, object]:
     extra = ["w_freq"] if use_freq else []
+    model_map = ALL_MODELS if include_rel_model else MODELS
+    multi_affix = len({c.affix for c in cases if c.affix}) > 1
     rows, per_case = [], {}
     cv_info = {}
-    n_models = len(MODELS)
-    for idx, (key, label) in enumerate(MODELS.items()):
+    n_models = len(model_map)
+    for idx, (key, label) in enumerate(model_map.items()):
         if progress:
             progress(idx / n_models, f"Fitting {label}...")
-        full = fit(cases, feature, key, base, free_extra=extra)
+        full_global = fit(cases, feature, key, base, free_extra=extra)
+        fit_proc = "hierarchical" if multi_affix else "single_affix"
+        if multi_affix and cases:
+            g_hier, per_aff_hier = fit_hierarchical(cases, feature, key, base, free_extra=extra)
+            g_hier_p = make_params(key, {n: g_hier[n] for n in FREE[key] + extra if n in g_hier}, base or Params())
+            hier_ev = _evaluate_hierarchical(cases, feature, g_hier_p, per_aff_hier)
+            fit_acc = hier_ev["accuracy"]
+            fit_ll = hier_ev["loglik"]
+        else:
+            fit_acc = full_global.get("accuracy")
+            fit_ll = full_global.get("loglik")
         cv = cross_validate(
             cases, feature, key, k, seed, base, free_extra=extra,
             progress=(lambda f, tot, i=idx, lbl=label: progress((i + f / max(1, tot)) / n_models, f"Cross-validating {lbl} (fold {f}/{tot})"))
@@ -480,33 +580,48 @@ def compare_all(
         )
         per_case[key] = cv
         cv_info = cv
-        rows.append({"model": label, "n": full.get("n", 0),
-                     "fit_accuracy": full.get("accuracy"), "fit_loglik": full.get("loglik"),
-                     "cv_accuracy": cv["cv_accuracy"], "cv_ci_low": cv["ci"][0], "cv_ci_high": cv["ci"][1],
-                     "cv_loglik": cv["cv_loglik"], "w_local": full.get("w_local"),
-                     "w_remote": full.get("w_remote"), "w_mark": full.get("w_mark"),
-                     "w_nonfinal": full.get("w_nonfinal"), "w_left_lapse": full.get("w_left_lapse"),
-                     "w_need_penult": full.get("w_need_penult"), "w_avoid_penult": full.get("w_avoid_penult"),
-                     "w_heavy_penult": full.get("w_heavy_penult"), "w_freq": full.get("w_freq")})
+        rows.append({
+            "model": label, "n": full_global.get("n", 0),
+            "fit_procedure": fit_proc,
+            "fit_accuracy": fit_acc, "fit_loglik": fit_ll,
+            "global_fit_accuracy": full_global.get("accuracy"),
+            "global_fit_loglik": full_global.get("loglik"),
+            "cv_accuracy": cv["cv_accuracy"], "cv_ci_low": cv["ci"][0], "cv_ci_high": cv["ci"][1],
+            "cv_loglik": cv["cv_loglik"],
+            "w_local": full_global.get("w_local"), "w_remote": full_global.get("w_remote"),
+            "w_wikt": full_global.get("w_wikt"), "w_morphynet": full_global.get("w_morphynet"),
+            "w_celex": full_global.get("w_celex"), "w_related": full_global.get("w_related"),
+            "w_verified": full_global.get("w_verified"),
+            "w_mark": full_global.get("w_mark"),
+            "w_nonfinal": full_global.get("w_nonfinal"), "w_left_lapse": full_global.get("w_left_lapse"),
+            "w_need_penult": full_global.get("w_need_penult"), "w_avoid_penult": full_global.get("w_avoid_penult"),
+            "w_heavy_penult": full_global.get("w_heavy_penult"), "w_freq": full_global.get("w_freq"),
+        })
     if progress:
         progress(1.0, "Finalizing comparison...")
     b = baseline_copy_base(cases)
-    rows.append({"model": "Baseline: copy the base", "n": b["n"], "fit_accuracy": b["accuracy"],
+    rows.append({"model": "Baseline: copy the base", "n": b["n"], "fit_procedure": "baseline",
+                 "fit_accuracy": b["accuracy"], "global_fit_accuracy": b["accuracy"],
                  "cv_accuracy": b["accuracy"], "cv_ci_low": b["ci"][0], "cv_ci_high": b["ci"][1]})
     paired = []
-    for a, bkey in (("voting", "local_only"), ("voting", "markedness"), ("local_only", "markedness")):
-        ca, cb = per_case[a], per_case[bkey]
-        if ca["lls"] and cb["lls"]:
-            d = paired_difference(ca["lls"], cb["lls"], ca["groups"])
-            paired.append({"a": MODELS[a], "b": MODELS[bkey], **d})
+    pair_list = [("voting", "local_only"), ("voting", "markedness"), ("local_only", "markedness")]
+    if include_rel_model:
+        pair_list = [("voting_rel", "voting"), ("voting_rel", "local_only")] + pair_list
+    for a, bkey in pair_list:
+        if a in per_case and bkey in per_case:
+            ca, cb = per_case[a], per_case[bkey]
+            if ca["lls"] and cb["lls"]:
+                d = paired_difference(ca["lls"], cb["lls"], ca["groups"])
+                paired.append({"a": model_map[a], "b": model_map[bkey], **d})
     oof_by_case: Dict[str, Dict[str, Params]] = {}
     for i, c in enumerate(cases):
         m_map: Dict[str, Params] = {}
-        for key in MODELS:
+        for key in model_map:
             oof_list = per_case[key].get("oof_params") or []
             if i < len(oof_list) and oof_list[i] is not None:
                 m_map[key] = oof_list[i]
         if m_map:
             oof_by_case[c.derivative] = m_map
     return {"rows": rows, "paired": paired, "note": cv_info.get("note", ""),
+            "fit_procedure": "hierarchical" if multi_affix else "single_affix",
             "n_families": len({c.group for c in cases}), "oof_by_case": oof_by_case}

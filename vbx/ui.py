@@ -552,6 +552,113 @@ def voting_graph_svg(target_label: str, top_syl: int, voters: Sequence[dict],
     return f'<div class="vbx-svg-box">{svg}</div>'
 
 
+def counterfactual_family_graph_svg(
+    target_word: str,
+    cf_report: dict,
+    *,
+    syl_parts: Sequence[str] = (),
+) -> str:
+    """Theme-agnostic SVG visualizing baseline vs counterfactual lexical family explanations."""
+    locs = list(cf_report.get("local_bases") or [])
+    impacts = list(cf_report.get("impacts") or [])[:9]
+    nodes_in = [dict(x, kind="local", delta_p_winner=0.0, flips=False, removed=False) for x in locs] + impacts
+    n = len(nodes_in)
+    if n == 0:
+        return ""
+    w = 820
+    h = max(270, n * 48 + 70)
+    tx, ty = 625, h / 2
+
+    b_top = cf_report.get("baseline_top", 1)
+    c_top = cf_report.get("cf_top", b_top)
+    b_probs = cf_report.get("baseline_probs") or {}
+    c_probs = cf_report.get("cf_probs") or {}
+    b_p = float(b_probs.get(b_top, 0.0))
+    c_p = float(c_probs.get(c_top, 0.0))
+
+    edges, nodes = [], []
+    for i, item in enumerate(nodes_in):
+        y = 40 + i * ((h - 80) / max(1, n - 1)) if n > 1 else h / 2
+        is_local = item.get("kind") == "local"
+        removed = bool(item.get("removed"))
+        rel_type = str(item.get("rel_type", "unspecified"))
+        source = str(item.get("source", "unknown"))
+        flips = bool(item.get("flips"))
+        dp = float(item.get("delta_p_winner", 0.0))
+
+        if is_local:
+            stroke = "#14A39B"
+            dash = ""
+            op = "0.85"
+            tag = "LOCAL BASE"
+        elif removed:
+            stroke = "#D81610"
+            dash = ' stroke-dasharray="5 5"'
+            op = "0.35"
+            tag = "REMOVED"
+        else:
+            if rel_type == "morphological":
+                stroke = "#2563EB" if not flips else "#D81610"
+                dash = ""
+            elif rel_type == "related-term":
+                stroke = "#7C89A6"
+                dash = ' stroke-dasharray="7 4"'
+            else:
+                stroke = "#94A3B8"
+                dash = ' stroke-dasharray="2 4"'
+            op = "0.78"
+            src_short = {"wiktionary": "Wikt", "morphynet": "Morphy", "celex": "CELEX", "verified": "Verified", "spelling": "Spell"}.get(source, source[:6])
+            rel_short = "morph" if rel_type == "morphological" else ("rel" if rel_type == "related-term" else "orth")
+            tag = f"{src_short}·{rel_short}"
+
+        sw = 1.6 if removed else max(1.6, min(4.8, 1.5 + float(item.get("weight", 0.5)) * 1.9))
+        x_end = tx - 140
+        mx = (290 + x_end) / 2
+        edges.append(
+            f'<path d="M 290 {y:.1f} C {mx:.1f} {y:.1f}, {mx:.1f} {ty:.1f}, {x_end} {ty:.1f}" '
+            f'fill="none" stroke="{stroke}" stroke-width="{sw:.1f}" opacity="{op}"{dash}/>'
+        )
+
+        # Causal delta badge on the edge
+        if not is_local and (flips or abs(dp) >= 0.01):
+            bx, by = mx + 8, (y + ty) / 2 - 4
+            b_txt = f"FLIPS -> {item.get('without_top')}" if flips else f"ΔP {(-dp):+.0%}"
+            b_col = "#D81610" if flips else ("#D81610" if removed else stroke)
+            edges.append(
+                f'<text x="{bx:.1f}" y="{by:.1f}" text-anchor="middle" fill="{b_col}" '
+                f'font-size="10.5" font-weight="700" opacity="0.9">{esc(b_txt)}</text>'
+            )
+
+        fill = "rgba(20,163,155,0.16)" if is_local else ("rgba(216,22,16,0.08)" if removed else "rgba(128,128,128,0.10)")
+        nodes.append(
+            f'<rect x="14" y="{y - 18:.1f}" width="276" height="36" rx="18" fill="{fill}" stroke="{stroke}" stroke-width="1.6" opacity="{("0.55" if removed else "1")}"/>'
+            f'<text x="28" y="{y + 4:.1f}" fill="currentColor" font-size="13" font-weight="600" '
+            f'text-decoration="{("line-through" if removed else "none")}">{esc(str(item["word"])[:16])}</text>'
+            f'<text x="278" y="{y + 4:.1f}" text-anchor="end" fill="{stroke}" font-size="10.5" font-weight="700">'
+            f'{esc(tag)} · syl {esc(item.get("value", "?"))}</text>'
+        )
+
+    b_chunk = syl_parts[b_top - 1].upper() if 1 <= b_top <= len(syl_parts) else f"Syl {b_top}"
+    c_chunk = syl_parts[c_top - 1].upper() if 1 <= c_top <= len(syl_parts) else f"Syl {c_top}"
+    changed = bool(cf_report.get("excluded"))
+    cf_line = (
+        f"CF: Syl {c_top} {c_chunk} ({c_p:.0%})"
+        if changed else
+        f"Local-only -> Syl {cf_report.get('local_only_top', b_top)}"
+    )
+    cf_col = "#D81610" if (changed and c_top != b_top) else "#14A39B"
+    target_box = (
+        f'<rect x="{tx - 135}" y="{ty - 50:.1f}" width="270" height="100" rx="20" '
+        f'fill="rgba(20,163,155,0.08)" stroke="{cf_col}" stroke-width="2.2"/>'
+        f'<text x="{tx}" y="{ty - 20:.1f}" text-anchor="middle" fill="currentColor" font-size="16" font-weight="700">{esc(target_word[:22])}</text>'
+        f'<text x="{tx}" y="{ty + 4:.1f}" text-anchor="middle" fill="currentColor" opacity="0.88" font-size="12.5" font-weight="600">'
+        f'Baseline: Syl {b_top} {esc(b_chunk)} ({b_p:.0%})</text>'
+        f'<text x="{tx}" y="{ty + 27:.1f}" text-anchor="middle" fill="{cf_col}" font-size="12.5" font-weight="700">{esc(cf_line)}</text>'
+    )
+    svg = f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg">{"".join(edges)}{"".join(nodes)}{target_box}</svg>'
+    return f'<div class="vbx-svg-box">{svg}</div>'
+
+
 def family_hub_svg(center_word: str, relatives: Sequence[str]) -> str:
     """Radial hub diagram connecting a word to its closest family relatives."""
     rels = [r for r in relatives if r != center_word][:10]

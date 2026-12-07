@@ -24,9 +24,27 @@ from . import config
 @dataclass(frozen=True)
 class Base:
     word: str
-    value: int                    # value of the tracked feature in this relative
+    value: Optional[int]          # value of the tracked feature in this relative
     kind: str                     # "local" or "remote"
     zipf: Optional[float] = None  # log10 frequency per billion words; None = unknown
+    rel_type: str = "unspecified" # local | morphological | related-term | orthographic | verified | unspecified
+    source: str = "unknown"       # local | wiktionary | morphynet | celex | verified | spelling | unknown
+
+    def __post_init__(self) -> None:
+        if self.value is not None and (not isinstance(self.value, int) or isinstance(self.value, bool)):
+            raise TypeError(f"Base.value must be int or None (got {self.value!r})")
+        if self.kind not in ("local", "remote"):
+            raise ValueError(f"Base.kind must be 'local' or 'remote' (got {self.kind!r})")
+        if self.zipf is not None and (not isinstance(self.zipf, (int, float)) or isinstance(self.zipf, bool)):
+            raise TypeError(f"Base.zipf must be float/int or None (got {self.zipf!r})")
+        if self.kind == "local":
+            if self.rel_type == "unspecified":
+                object.__setattr__(self, "rel_type", "local")
+            if self.source == "unknown":
+                object.__setattr__(self, "source", "local")
+
+
+_REL_WEIGHT_FIELDS = ("w_wikt", "w_morphynet", "w_celex", "w_related", "w_verified", "w_spelling")
 
 
 @dataclass
@@ -41,6 +59,13 @@ class Params:
     w_need_penult: float = 0.0   # Pre-suffixal penultimate attraction (penalize != penult)
     w_avoid_penult: float = 0.0  # Penultimate extrametricality / *Penult (penalize == penult when n >= 3)
     w_heavy_penult: float = 0.0  # Weight-to-stress: penalize != penult when closed CC penult
+    # Optional relationship/provenance weights (None -> inherit w_remote)
+    w_wikt: Optional[float] = None
+    w_morphynet: Optional[float] = None
+    w_celex: Optional[float] = None
+    w_related: Optional[float] = None
+    w_verified: Optional[float] = None
+    w_spelling: Optional[float] = None
 
     def validate(self) -> None:
         for name in (
@@ -50,6 +75,10 @@ class Params:
             v = getattr(self, name)
             if not isinstance(v, (int, float)) or math.isnan(v) or v < 0:
                 raise ValueError(f"{name} must be a number >= 0 (got {v!r})")
+        for name in _REL_WEIGHT_FIELDS:
+            v = getattr(self, name)
+            if v is not None and (not isinstance(v, (int, float)) or math.isnan(v) or v < 0):
+                raise ValueError(f"{name} must be None or >= 0 (got {v!r})")
         if self.lapse < 1:
             raise ValueError("lapse must be at least 1")
 
@@ -137,7 +166,25 @@ def markedness_breakdown(
 
 
 def vote_weight(b: Base, params: Params) -> float:
-    w = params.w_local if b.kind == "local" else params.w_remote
+    if b.kind == "local":
+        w = params.w_local
+    else:
+        src = (b.source or "unknown").lower()
+        rel = (b.rel_type or "unspecified").lower()
+        if (src == "verified" or rel == "verified") and params.w_verified is not None:
+            w = params.w_verified
+        elif (src == "spelling" or rel == "orthographic") and params.w_spelling is not None:
+            w = params.w_spelling
+        elif rel == "related-term" and params.w_related is not None:
+            w = params.w_related
+        elif src == "wiktionary" and params.w_wikt is not None:
+            w = params.w_wikt
+        elif src == "morphynet" and params.w_morphynet is not None:
+            w = params.w_morphynet
+        elif src == "celex" and params.w_celex is not None:
+            w = params.w_celex
+        else:
+            w = params.w_remote
     if params.w_freq and b.zipf is not None:
         w *= max(0.0, 1.0 + params.w_freq * (b.zipf - 4.0) / 3.0)
     return w
@@ -249,6 +296,12 @@ def load_fitted_params(affix: Optional[str] = None,
         w_need_penult=float(rec.get("w_need_penult", 0.0)),
         w_avoid_penult=float(rec.get("w_avoid_penult", 0.0)),
         w_heavy_penult=float(rec.get("w_heavy_penult", 0.0)),
+        w_wikt=(float(rec["w_wikt"]) if rec.get("w_wikt") is not None else None),
+        w_morphynet=(float(rec["w_morphynet"]) if rec.get("w_morphynet") is not None else None),
+        w_celex=(float(rec["w_celex"]) if rec.get("w_celex") is not None else None),
+        w_related=(float(rec["w_related"]) if rec.get("w_related") is not None else None),
+        w_verified=(float(rec["w_verified"]) if rec.get("w_verified") is not None else None),
+        w_spelling=(float(rec["w_spelling"]) if rec.get("w_spelling") is not None else None),
     )
     meta = {
         "source": "corpus_fit",
@@ -257,13 +310,15 @@ def load_fitted_params(affix: Optional[str] = None,
         "n_families": rec.get("n_families"),
         "cv_accuracy": rec.get("cv_accuracy"),
         "fit_accuracy": rec.get("fit_accuracy"),
+        "global_fit_accuracy": rec.get("global_fit_accuracy"),
+        "fit_procedure": rec.get("fit_procedure", "hierarchical" if used_scope == "global" else "single_affix"),
         "dataset": data.get("dataset", "CMU + Wiktionary + MorphyNet"),
     }
     return params, meta
 
 
 def load_model_accuracies(path: Optional[Path] = None) -> Dict[str, object]:
-    """Load pooled cross-validated model accuracies from fitted_params.json."""
+    """Load pooled cross-validated model accuracies and dual-cohort benchmarks from fitted_params.json."""
     p = path or FITTED_PARAMS_PATH
     if not p.exists():
         return {}
@@ -276,9 +331,14 @@ def load_model_accuracies(path: Optional[Path] = None) -> Dict[str, object]:
             "n": g.get("n"),
             "n_families": g.get("n_families"),
             "cv_accuracy": g.get("cv_accuracy"),
+            "fit_accuracy": g.get("fit_accuracy"),
+            "global_fit_accuracy": g.get("global_fit_accuracy"),
+            "fit_procedure": g.get("fit_procedure", "hierarchical"),
             "dataset": data.get("dataset", "CMU + Wiktionary + MorphyNet"),
             "models": list(g.get("all_models", [])),
             "by_affix": dict(data.get("by_affix", {})),
+            "benchmarks": dict(data.get("benchmarks", {})),
+            "protocol": dict(data.get("protocol", {})),
         }
     except Exception:  # noqa: BLE001
         return {}

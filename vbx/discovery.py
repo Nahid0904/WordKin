@@ -48,6 +48,7 @@ class Row:
     remote_src: Dict[str, str] = field(default_factory=dict)          # relative -> primary source
     remote_sources: Dict[str, List[str]] = field(default_factory=dict) # relative -> all sources
     remote_verified: Dict[str, str] = field(default_factory=dict)      # relative -> accepted | unreviewed
+    remote_rel: Dict[str, str] = field(default_factory=dict)           # relative -> morphological | related-term | orthographic
     affix: str = ""
     heavy_penult: bool = False
 
@@ -248,7 +249,7 @@ def scan_affix(
             verified_store=verified_store,
             verified_only=verified_only,
         )
-        remote, src, srcs_all, ver_map = [], {}, {}, {}
+        remote, src, srcs_all, ver_map, rel_map = [], {}, {}, {}, {}
         for r in fam.relatives:
             if r in (d, base):
                 continue
@@ -265,6 +266,7 @@ def scan_affix(
                 src[r] = fam.provenance.get(r, "spelling")
                 srcs_all[r] = fam.sources.get(r, [src[r]])
                 ver_map[r] = fam.verification.get(r, "unreviewed")
+                rel_map[r] = fam.relationship.get(r, "orthographic" if src[r] == "spelling" else "morphological")
         split = any(v != bv for _, v in remote)
         if not split:
             outcome = "uninformative"
@@ -277,7 +279,7 @@ def scan_affix(
         # Check stress ambiguity across base, derivative, AND every remote voter
         amb = any(len(lex.feature_set(w, feature)) > 1 for w in [base, d] + [r for r, _ in remote])
         hp = model.has_heavy_penult(d, affix)
-        rows.append(Row(d, base, bv, dv, n_new, remote, split, outcome, amb, evidence, src, srcs_all, ver_map, affix, hp))
+        rows.append(Row(d, base, bv, dv, n_new, remote, split, outcome, amb, evidence, src, srcs_all, ver_map, rel_map, affix, hp))
 
     if max_rows is not None and len(rows) > max_rows:
         rows = random.Random(seed).sample(rows, max_rows)

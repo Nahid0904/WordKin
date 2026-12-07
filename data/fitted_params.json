@@ -1,64 +1,369 @@
 {
-  "generated_utc": "2026-12-07T12:59:55Z",
+  "generated_utc": "2026-12-07T21:38:42Z",
   "dataset": "CMU+Wiktionary+MorphyNet",
+  "protocol": {
+    "version": "wordkin-benchmark-v2",
+    "feature": "stress_from_left",
+    "only_split": true,
+    "drop_ambiguous": true,
+    "exclude_spelling_remotes_in_concordance": true,
+    "cv_folds": 5,
+    "cv_family_disjoint": true,
+    "fit_procedure": "hierarchical",
+    "holdout_seed": 42,
+    "holdout_fraction": 0.2,
+    "selective_confidence_threshold": 0.6
+  },
   "global": {
+    "cohort": "high_concordance_strict",
+    "dataset_sha256": "c8fab30340c5be1f",
     "n": 1604,
     "n_families": 781,
-    "w_local": 1.4766,
+    "fit_procedure": "hierarchical",
+    "primary_model": "Voting Bases (relationship-aware)",
+    "w_local": 1.5234,
     "w_remote": 0.1406,
-    "w_mark": 1.7898,
-    "w_nonfinal": 3.5352,
-    "w_left_lapse": 0.3508,
-    "w_need_penult": 0.2344,
+    "w_wikt": 0.1336,
+    "w_morphynet": 0.1562,
+    "w_celex": 0.0,
+    "w_related": 0.0,
+    "w_verified": 0.0,
+    "w_spelling": 0.0,
+    "w_mark": 1.868,
+    "w_nonfinal": 3.5195,
+    "w_left_lapse": 0.3547,
+    "w_need_penult": 0.2461,
     "w_avoid_penult": 0.0,
-    "w_heavy_penult": 0.8438,
+    "w_heavy_penult": 0.8398,
     "w_freq": 0.0,
     "lapse": 3,
-    "cv_accuracy": 0.8971,
-    "fit_accuracy": 0.6665,
-    "selective_60_cov": 0.9102,
-    "selective_60_acc": 0.9226,
+    "cv_accuracy": 0.9021,
+    "cv_ci": [
+      0.8875,
+      0.9165
+    ],
+    "fit_accuracy": 0.9052,
+    "global_fit_accuracy": 0.6677,
+    "selective_60_cov": 0.9133,
+    "selective_60_acc": 0.9256,
     "frozen_holdout": {
       "n": 321,
-      "accuracy": 0.8723,
+      "accuracy": 0.8754,
       "selective_60_cov": 0.9003,
-      "selective_60_acc": 0.8927
+      "selective_60_acc": 0.8997
     },
     "all_models": [
       {
+        "model": "Voting Bases (relationship-aware)",
+        "n": 1604,
+        "fit_procedure": "hierarchical",
+        "cv_accuracy": 0.9021,
+        "cv_ci": [
+          0.8875,
+          0.9165
+        ],
+        "fit_accuracy": 0.9052,
+        "global_fit_accuracy": 0.6677
+      },
+      {
         "model": "Voting Bases (all relatives vote)",
         "n": 1604,
+        "fit_procedure": "hierarchical",
         "cv_accuracy": 0.8971,
-        "fit_accuracy": 0.6665
+        "cv_ci": [
+          0.8822,
+          0.9123
+        ],
+        "fit_accuracy": 0.9065,
+        "global_fit_accuracy": 0.6665
       },
       {
         "model": "Local base only",
         "n": 1604,
+        "fit_procedure": "hierarchical",
         "cv_accuracy": 0.8946,
-        "fit_accuracy": 0.6552
+        "cv_ci": [
+          0.8786,
+          0.9109
+        ],
+        "fit_accuracy": 0.8953,
+        "global_fit_accuracy": 0.6552
       },
       {
         "model": "Markedness only",
         "n": 1604,
+        "fit_procedure": "hierarchical",
         "cv_accuracy": 0.7986,
-        "fit_accuracy": 0.5623
+        "cv_ci": [
+          0.7763,
+          0.8226
+        ],
+        "fit_accuracy": 0.7986,
+        "global_fit_accuracy": 0.5623
       },
       {
         "model": "Baseline: copy the base",
         "n": 1604,
+        "fit_procedure": "baseline",
         "cv_accuracy": 0.5804,
-        "fit_accuracy": 0.5804
+        "cv_ci": [
+          0.5559,
+          0.6053
+        ],
+        "fit_accuracy": 0.5804,
+        "global_fit_accuracy": 0.5804
       }
     ]
+  },
+  "benchmarks": {
+    "high_concordance": {
+      "cohort": "high_concordance_strict",
+      "dataset_sha256": "c8fab30340c5be1f",
+      "n": 1604,
+      "n_families": 781,
+      "fit_procedure": "hierarchical",
+      "primary_model": "Voting Bases (relationship-aware)",
+      "w_local": 1.5234,
+      "w_remote": 0.1406,
+      "w_wikt": 0.1336,
+      "w_morphynet": 0.1562,
+      "w_celex": 0.0,
+      "w_related": 0.0,
+      "w_verified": 0.0,
+      "w_spelling": 0.0,
+      "w_mark": 1.868,
+      "w_nonfinal": 3.5195,
+      "w_left_lapse": 0.3547,
+      "w_need_penult": 0.2461,
+      "w_avoid_penult": 0.0,
+      "w_heavy_penult": 0.8398,
+      "w_freq": 0.0,
+      "lapse": 3,
+      "cv_accuracy": 0.9021,
+      "cv_ci": [
+        0.8875,
+        0.9165
+      ],
+      "fit_accuracy": 0.9052,
+      "global_fit_accuracy": 0.6677,
+      "selective_60_cov": 0.9133,
+      "selective_60_acc": 0.9256,
+      "frozen_holdout": {
+        "n": 321,
+        "accuracy": 0.8754,
+        "selective_60_cov": 0.9003,
+        "selective_60_acc": 0.8997
+      },
+      "all_models": [
+        {
+          "model": "Voting Bases (relationship-aware)",
+          "n": 1604,
+          "fit_procedure": "hierarchical",
+          "cv_accuracy": 0.9021,
+          "cv_ci": [
+            0.8875,
+            0.9165
+          ],
+          "fit_accuracy": 0.9052,
+          "global_fit_accuracy": 0.6677
+        },
+        {
+          "model": "Voting Bases (all relatives vote)",
+          "n": 1604,
+          "fit_procedure": "hierarchical",
+          "cv_accuracy": 0.8971,
+          "cv_ci": [
+            0.8822,
+            0.9123
+          ],
+          "fit_accuracy": 0.9065,
+          "global_fit_accuracy": 0.6665
+        },
+        {
+          "model": "Local base only",
+          "n": 1604,
+          "fit_procedure": "hierarchical",
+          "cv_accuracy": 0.8946,
+          "cv_ci": [
+            0.8786,
+            0.9109
+          ],
+          "fit_accuracy": 0.8953,
+          "global_fit_accuracy": 0.6552
+        },
+        {
+          "model": "Markedness only",
+          "n": 1604,
+          "fit_procedure": "hierarchical",
+          "cv_accuracy": 0.7986,
+          "cv_ci": [
+            0.7763,
+            0.8226
+          ],
+          "fit_accuracy": 0.7986,
+          "global_fit_accuracy": 0.5623
+        },
+        {
+          "model": "Baseline: copy the base",
+          "n": 1604,
+          "fit_procedure": "baseline",
+          "cv_accuracy": 0.5804,
+          "cv_ci": [
+            0.5559,
+            0.6053
+          ],
+          "fit_accuracy": 0.5804,
+          "global_fit_accuracy": 0.5804
+        }
+      ]
+    },
+    "broad_exploratory": {
+      "cohort": "broad_exploratory",
+      "dataset_sha256": "2bafdd268f387431",
+      "n": 1692,
+      "n_families": 815,
+      "fit_procedure": "hierarchical",
+      "primary_model": "Voting Bases (relationship-aware)",
+      "w_local": 1.4609,
+      "w_remote": 0.1289,
+      "w_wikt": 0.118,
+      "w_morphynet": 0.143,
+      "w_celex": 0.0,
+      "w_related": 0.0,
+      "w_verified": 0.0,
+      "w_spelling": 0.0,
+      "w_mark": 1.7773,
+      "w_nonfinal": 3.1992,
+      "w_left_lapse": 0.3125,
+      "w_need_penult": 0.1719,
+      "w_avoid_penult": 0.0,
+      "w_heavy_penult": 0.8867,
+      "w_freq": 0.0,
+      "lapse": 3,
+      "cv_accuracy": 0.8989,
+      "cv_ci": [
+        0.8838,
+        0.9133
+      ],
+      "fit_accuracy": 0.9031,
+      "global_fit_accuracy": 0.6743,
+      "selective_60_cov": 0.9131,
+      "selective_60_acc": 0.9217,
+      "frozen_holdout": {
+        "n": 331,
+        "accuracy": 0.8943,
+        "selective_60_cov": 0.9094,
+        "selective_60_acc": 0.9037
+      },
+      "all_models": [
+        {
+          "model": "Voting Bases (relationship-aware)",
+          "n": 1692,
+          "fit_procedure": "hierarchical",
+          "cv_accuracy": 0.8989,
+          "cv_ci": [
+            0.8838,
+            0.9133
+          ],
+          "fit_accuracy": 0.9031,
+          "global_fit_accuracy": 0.6743
+        },
+        {
+          "model": "Voting Bases (all relatives vote)",
+          "n": 1692,
+          "fit_procedure": "hierarchical",
+          "cv_accuracy": 0.8966,
+          "cv_ci": [
+            0.8814,
+            0.9111
+          ],
+          "fit_accuracy": 0.9043,
+          "global_fit_accuracy": 0.6708
+        },
+        {
+          "model": "Local base only",
+          "n": 1692,
+          "fit_procedure": "hierarchical",
+          "cv_accuracy": 0.8924,
+          "cv_ci": [
+            0.8769,
+            0.9078
+          ],
+          "fit_accuracy": 0.8936,
+          "global_fit_accuracy": 0.6596
+        },
+        {
+          "model": "Markedness only",
+          "n": 1692,
+          "fit_procedure": "hierarchical",
+          "cv_accuracy": 0.8014,
+          "cv_ci": [
+            0.7796,
+            0.8231
+          ],
+          "fit_accuracy": 0.802,
+          "global_fit_accuracy": 0.5727
+        },
+        {
+          "model": "Baseline: copy the base",
+          "n": 1692,
+          "fit_procedure": "baseline",
+          "cv_accuracy": 0.5869,
+          "cv_ci": [
+            0.5629,
+            0.6113
+          ],
+          "fit_accuracy": 0.5869,
+          "global_fit_accuracy": 0.5869
+        }
+      ]
+    },
+    "ablations": {
+      "wiktionary_only": {
+        "n": 1604,
+        "n_families": 781,
+        "cv_accuracy": 0.8978,
+        "cv_ci": [
+          0.8829,
+          0.9128
+        ]
+      },
+      "morphynet_only": {
+        "n": 1604,
+        "n_families": 781,
+        "cv_accuracy": 0.9009,
+        "cv_ci": [
+          0.885,
+          0.9165
+        ]
+      },
+      "morphological_combined": {
+        "n": 1604,
+        "n_families": 781,
+        "cv_accuracy": 0.8971,
+        "cv_ci": [
+          0.8822,
+          0.9123
+        ]
+      }
+    }
   },
   "by_affix": {
     "able": {
       "n": 187,
       "n_families": 140,
+      "n_fit": 187,
+      "n_broad": 195,
       "filter": "dictionary_base_and_remote",
       "w_local": 2.75,
       "w_remote": 0.1094,
-      "w_mark": 0.9422,
+      "w_wikt": 0.1055,
+      "w_morphynet": 0.1117,
+      "w_celex": 0.0,
+      "w_related": 0.0,
+      "w_verified": 0.0,
+      "w_spelling": 0.0,
+      "w_mark": 0.9414,
       "w_nonfinal": 4.3828,
       "w_left_lapse": 0.0,
       "w_need_penult": 0.0,
@@ -67,126 +372,206 @@
       "w_freq": 0.0,
       "lapse": 3,
       "cv_accuracy": 0.9358,
-      "fit_accuracy": 0.9358
+      "fit_accuracy": 0.9358,
+      "pooled_remote_cv_accuracy": 0.9358,
+      "local_only_cv_accuracy": 0.9358,
+      "broad_cv_accuracy": 0.9282
     },
     "ive": {
       "n": 151,
       "n_families": 124,
+      "n_fit": 151,
+      "n_broad": 157,
       "filter": "dictionary_base_and_remote",
-      "w_local": 1.9258,
+      "w_local": 1.9414,
       "w_remote": 0.3516,
-      "w_mark": 1.5312,
-      "w_nonfinal": 4.6172,
-      "w_left_lapse": 0.625,
+      "w_wikt": 0.3094,
+      "w_morphynet": 0.3773,
+      "w_celex": 0.0,
+      "w_related": 0.0,
+      "w_verified": 0.0,
+      "w_spelling": 0.0,
+      "w_mark": 1.543,
+      "w_nonfinal": 4.5625,
+      "w_left_lapse": 0.6484,
       "w_need_penult": 0.0,
-      "w_avoid_penult": 1.7578,
-      "w_heavy_penult": 4.7031,
+      "w_avoid_penult": 1.7617,
+      "w_heavy_penult": 4.6953,
       "w_freq": 0.0,
       "lapse": 3,
-      "cv_accuracy": 0.8079,
-      "fit_accuracy": 0.8411
+      "cv_accuracy": 0.8013,
+      "fit_accuracy": 0.8411,
+      "pooled_remote_cv_accuracy": 0.8079,
+      "local_only_cv_accuracy": 0.7881,
+      "broad_cv_accuracy": 0.8408
     },
     "ion": {
       "n": 409,
       "n_families": 291,
+      "n_fit": 409,
+      "n_broad": 433,
       "filter": "dictionary_base_and_remote",
-      "w_local": 0.6914,
+      "w_local": 0.6758,
       "w_remote": 0.0312,
+      "w_wikt": 0.0,
+      "w_morphynet": 0.168,
+      "w_celex": 0.0,
+      "w_related": 0.0,
+      "w_verified": 0.0,
+      "w_spelling": 0.0,
       "w_mark": 0.0,
-      "w_nonfinal": 2.9258,
-      "w_left_lapse": 0.3711,
-      "w_need_penult": 3.9648,
+      "w_nonfinal": 2.8672,
+      "w_left_lapse": 0.3398,
+      "w_need_penult": 4.0391,
       "w_avoid_penult": 0.0,
       "w_heavy_penult": 0.0,
       "w_freq": 0.0,
       "lapse": 3,
       "cv_accuracy": 0.9291,
-      "fit_accuracy": 0.9291
+      "fit_accuracy": 0.9291,
+      "pooled_remote_cv_accuracy": 0.9291,
+      "local_only_cv_accuracy": 0.9291,
+      "broad_cv_accuracy": 0.9215
     },
     "ity": {
       "n": 182,
       "n_families": 142,
+      "n_fit": 182,
+      "n_broad": 189,
       "filter": "dictionary_base_and_remote",
       "w_local": 0.2734,
       "w_remote": 0.0469,
-      "w_mark": 7.4266,
-      "w_nonfinal": 4.6953,
-      "w_left_lapse": 1.5813,
+      "w_wikt": 0.0273,
+      "w_morphynet": 0.0742,
+      "w_celex": 0.0,
+      "w_related": 0.0,
+      "w_verified": 0.0,
+      "w_spelling": 0.0,
+      "w_mark": 7.4219,
+      "w_nonfinal": 4.7031,
+      "w_left_lapse": 1.5703,
       "w_need_penult": 0.0,
-      "w_avoid_penult": 5.8828,
+      "w_avoid_penult": 5.8789,
       "w_heavy_penult": 0.0,
       "w_freq": 0.0,
       "lapse": 3,
       "cv_accuracy": 0.9615,
-      "fit_accuracy": 0.967
+      "fit_accuracy": 0.967,
+      "pooled_remote_cv_accuracy": 0.9615,
+      "local_only_cv_accuracy": 0.967,
+      "broad_cv_accuracy": 0.963
     },
     "al": {
       "n": 344,
       "n_families": 253,
+      "n_fit": 344,
+      "n_broad": 379,
       "filter": "dictionary_base_and_remote",
-      "w_local": 2.1367,
+      "w_local": 2.0469,
       "w_remote": 0.2578,
-      "w_mark": 6.1836,
-      "w_nonfinal": 3.2578,
-      "w_left_lapse": 2.2852,
+      "w_wikt": 0.4695,
+      "w_morphynet": 0.1703,
+      "w_celex": 0.0,
+      "w_related": 0.0,
+      "w_verified": 0.0,
+      "w_spelling": 0.0,
+      "w_mark": 6.1953,
+      "w_nonfinal": 3.3633,
+      "w_left_lapse": 2.2383,
       "w_need_penult": 0.0,
-      "w_avoid_penult": 0.0117,
-      "w_heavy_penult": 5.8594,
+      "w_avoid_penult": 0.0508,
+      "w_heavy_penult": 5.9141,
       "w_freq": 0.0,
       "lapse": 3,
-      "cv_accuracy": 0.8808,
-      "fit_accuracy": 0.8866
+      "cv_accuracy": 0.875,
+      "fit_accuracy": 0.8808,
+      "pooled_remote_cv_accuracy": 0.8808,
+      "local_only_cv_accuracy": 0.843,
+      "broad_cv_accuracy": 0.8892
     },
     "ment": {
       "n": 114,
       "n_families": 87,
+      "n_fit": 114,
+      "n_broad": 116,
       "filter": "dictionary_base_and_remote",
-      "w_local": 4.5312,
+      "w_local": 4.3867,
       "w_remote": 0.0859,
+      "w_wikt": 0.3797,
+      "w_morphynet": 0.0703,
+      "w_celex": 0.0,
+      "w_related": 0.0,
+      "w_verified": 0.0,
+      "w_spelling": 0.0,
       "w_mark": 0.0,
-      "w_nonfinal": 3.6953,
+      "w_nonfinal": 3.6797,
       "w_left_lapse": 0.0,
       "w_need_penult": 0.0,
-      "w_avoid_penult": 2.0625,
-      "w_heavy_penult": 6.3945,
+      "w_avoid_penult": 2.1133,
+      "w_heavy_penult": 6.7266,
       "w_freq": 0.0,
       "lapse": 3,
       "cv_accuracy": 0.9561,
-      "fit_accuracy": 0.9561
+      "fit_accuracy": 0.9649,
+      "pooled_remote_cv_accuracy": 0.9561,
+      "local_only_cv_accuracy": 0.9561,
+      "broad_cv_accuracy": 0.9483
     },
     "ize": {
       "n": 148,
       "n_families": 134,
+      "n_fit": 148,
+      "n_broad": 149,
       "filter": "dictionary_base_and_remote",
-      "w_local": 2.4375,
+      "w_local": 2.3477,
       "w_remote": 0.4805,
-      "w_mark": 0.2383,
-      "w_nonfinal": 1.8906,
+      "w_wikt": 0.7898,
+      "w_morphynet": 0.3672,
+      "w_celex": 0.0,
+      "w_related": 0.0,
+      "w_verified": 0.0,
+      "w_spelling": 0.0,
+      "w_mark": 0.2422,
+      "w_nonfinal": 2.0039,
       "w_left_lapse": 0.0,
       "w_need_penult": 0.0,
-      "w_avoid_penult": 3.4414,
+      "w_avoid_penult": 3.4531,
       "w_heavy_penult": 0.0,
       "w_freq": 0.0,
       "lapse": 3,
-      "cv_accuracy": 0.9527,
-      "fit_accuracy": 0.9527
+      "cv_accuracy": 0.9459,
+      "fit_accuracy": 0.9527,
+      "pooled_remote_cv_accuracy": 0.9527,
+      "local_only_cv_accuracy": 0.9392,
+      "broad_cv_accuracy": 0.9463
     },
     "ous": {
       "n": 69,
       "n_families": 65,
+      "n_fit": 69,
+      "n_broad": 74,
       "filter": "dictionary_base_and_remote",
-      "w_local": 0.4648,
+      "w_local": 0.5625,
       "w_remote": 0.0977,
-      "w_mark": 1.9266,
-      "w_nonfinal": 5.4883,
-      "w_left_lapse": 0.7531,
-      "w_need_penult": 0.2734,
-      "w_avoid_penult": 0.3555,
-      "w_heavy_penult": 0.543,
+      "w_wikt": 0.0156,
+      "w_morphynet": 0.3266,
+      "w_celex": 0.0,
+      "w_related": 0.0,
+      "w_verified": 0.0,
+      "w_spelling": 0.0,
+      "w_mark": 1.9336,
+      "w_nonfinal": 5.418,
+      "w_left_lapse": 0.6602,
+      "w_need_penult": 0.3672,
+      "w_avoid_penult": 0.4102,
+      "w_heavy_penult": 0.5977,
       "w_freq": 0.0,
       "lapse": 3,
-      "cv_accuracy": 0.6667,
-      "fit_accuracy": 0.7391
+      "cv_accuracy": 0.6957,
+      "fit_accuracy": 0.7101,
+      "pooled_remote_cv_accuracy": 0.6667,
+      "local_only_cv_accuracy": 0.6957,
+      "broad_cv_accuracy": 0.7162
     }
   },
   "prefixes": {
