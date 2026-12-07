@@ -959,17 +959,17 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
     alv:      {{w: 38, topO:  3.0, botO:  5.0, jaw:  3.6, tY: -5.6, tuck: 0.0}},
     pal:      {{w: 26, topO:  3.8, botO:  5.4, jaw:  4.0, tY: -1.2, tuck: 0.0}},
     vel:      {{w: 36, topO:  3.0, botO:  5.8, jaw:  4.4, tY:  2.5, tuck: 0.0}},
-    ee:       {{w: 47, topO:  4.0, botO:  4.6, jaw:  2.6, tY: -1.6, tuck: 0.0}},
-    ih:       {{w: 43, topO:  3.6, botO:  6.6, jaw:  4.6, tY:  0.4, tuck: 0.0}},
-    eh:       {{w: 41, topO:  4.4, botO:  9.6, jaw:  7.0, tY:  2.6, tuck: 0.0}},
-    uh:       {{w: 36, topO:  3.4, botO:  7.0, jaw:  5.0, tY:  2.8, tuck: 0.0}},
-    wide:     {{w: 36, topO:  5.6, botO: 15.8, jaw: 12.0, tY:  6.8, tuck: 0.0}},
-    aw:       {{w: 27, topO:  4.8, botO: 12.6, jaw:  9.0, tY:  4.8, tuck: 0.0}},
-    oh:       {{w: 22, topO:  3.8, botO:  9.4, jaw:  6.6, tY:  3.4, tuck: 0.0}},
-    oo:       {{w: 16, topO:  2.6, botO:  5.0, jaw:  4.0, tY:  3.0, tuck: 0.0}},
-    mid:      {{w: 36, topO:  3.4, botO:  7.0, jaw:  5.0, tY:  2.8, tuck: 0.0}},
-    round:    {{w: 19, topO:  3.4, botO:  7.2, jaw:  5.2, tY:  3.2, tuck: 0.0}},
-    smile:    {{w: 45, topO:  3.8, botO:  5.4, jaw:  3.4, tY: -0.8, tuck: 0.0}},
+    ee:       {{w: 52, topO:  4.8, botO:  5.4, jaw:  3.0, tY: -1.8, tuck: 0.0}},
+    ih:       {{w: 46, topO:  4.2, botO:  7.4, jaw:  5.2, tY:  0.6, tuck: 0.0}},
+    eh:       {{w: 44, topO:  5.0, botO: 11.4, jaw:  8.4, tY:  2.8, tuck: 0.0}},
+    uh:       {{w: 36, topO:  3.8, botO:  7.8, jaw:  5.6, tY:  3.0, tuck: 0.0}},
+    wide:     {{w: 38, topO:  6.4, botO: 18.0, jaw: 13.8, tY:  7.8, tuck: 0.0}},
+    aw:       {{w: 25, topO:  5.6, botO: 14.2, jaw: 10.4, tY:  5.2, tuck: 0.0}},
+    oh:       {{w: 20, topO:  4.4, botO: 10.0, jaw:  7.0, tY:  3.6, tuck: 0.0}},
+    oo:       {{w: 13.5, topO: 4.2, botO: 6.2, jaw:  4.4, tY:  3.0, tuck: 0.0}},
+    mid:      {{w: 36, topO:  3.8, botO:  7.8, jaw:  5.6, tY:  3.0, tuck: 0.0}},
+    round:    {{w: 18, topO:  4.2, botO:  7.6, jaw:  5.4, tY:  3.2, tuck: 0.0}},
+    smile:    {{w: 48, topO:  4.4, botO:  6.0, jaw:  3.8, tY: -1.0, tuck: 0.0}},
   }};
 
   const IS_CONS = {{bilabial:1, fv:1, th:1, sz:1, alv:1, pal:1, vel:1}};
@@ -1089,10 +1089,10 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
         const isCons = !!IS_CONS[vName];
         const baseDur = VDUR[vName] || 100;
         const dur = baseDur * (isCons ? 1.0 : vScale) * rateFactor;
-        const peakT = curT + dur * (isCons ? 0.55 : 0.45);
+        const peakT = curT + dur * (isCons ? 0.45 : 0.28);
         keys.push({{t: peakT, pose: pose, syl: sIdx}});
-        if (!isCons && dur > 80) {{
-          keys.push({{t: peakT + dur * 0.24, pose: pose, syl: sIdx}});
+        if (!isCons) {{
+          keys.push({{t: curT + dur * 0.72, pose: pose, syl: sIdx}});
         }}
         curT += dur;
       }});
@@ -1106,13 +1106,21 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
   }}
 
   let activeAudio = null;
+  let cancelAudio = null;
 
   function stopAnim() {{
     if (rafId) {{ cancelAnimationFrame(rafId); rafId = null; }}
     if (startTimer) {{ clearTimeout(startTimer); startTimer = null; }}
+    if (cancelAudio) {{
+      try {{ cancelAudio(); }} catch(e) {{}}
+      cancelAudio = null;
+    }}
     if (activeAudio) {{
-      try {{ activeAudio.pause(); activeAudio.src = ""; }} catch(e) {{}}
+      try {{ activeAudio.pause(); }} catch(e) {{}}
       activeAudio = null;
+    }}
+    if ("speechSynthesis" in window) {{
+      try {{ window.speechSynthesis.cancel(); }} catch(e) {{}}
     }}
     txtEl.querySelectorAll(".wk-syl").forEach(el => el.classList.remove("active"));
     playBtn.classList.remove("playing");
@@ -1168,17 +1176,23 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
     mbox.classList.add("speaking");
 
     let ended = false;
+    let cancelled = false;
+    cancelAudio = () => {{
+      cancelled = true;
+      try {{ audio.pause(); }} catch(e) {{}}
+    }};
     audio.addEventListener("ended", () => {{
       ended = true;
       stopAnim();
     }});
     audio.addEventListener("error", () => {{
+      if (ended || cancelled || activeAudio !== audio) return;
       stopAnim();
       speakWebSpeech(singleIdx);
     }});
 
     function tick() {{
-      if (ended || activeAudio !== audio) return;
+      if (ended || cancelled || activeAudio !== audio) return;
       const nowMs = (audio.currentTime || 0) * 1000.0;
       renderAtTime(keys, clipSylRanges, nowMs);
       rafId = requestAnimationFrame(tick);
@@ -1187,8 +1201,9 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
     const p = audio.play();
     if (p && typeof p.then === "function") {{
       p.then(() => {{
-        if (activeAudio === audio) rafId = requestAnimationFrame(tick);
+        if (!cancelled && activeAudio === audio) rafId = requestAnimationFrame(tick);
       }}).catch(() => {{
+        if (cancelled || activeAudio !== audio) return;
         stopAnim();
         speakWebSpeech(singleIdx);
       }});

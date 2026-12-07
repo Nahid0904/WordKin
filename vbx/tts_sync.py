@@ -339,7 +339,7 @@ def _align_events_to_syllables(
             assign[i - 1] = max(0, j - 1)
         i, j = pi, pj
 
-    # Propagate exact syllable indices & refine merged SAPI visemes (e.g. 1=ae/uh, 4=eh/oo, 6=ee/ih, 12=h)
+    # Propagate exact syllable indices & use aligned phonemic vowel shapes over SAPI's coarse buckets
     last_syl = 0
     for idx, ev in enumerate(events):
         gj = assign.get(idx)
@@ -347,15 +347,13 @@ def _align_events_to_syllables(
             si, gv = g_flat[gj]
             last_syl = max(last_syl, si)
             vid = ev["vid"]
-            if vid == 1 and gv == "wide":
-                ev["vis"] = "wide"
-            elif vid == 4 and gv == "oo":
-                ev["vis"] = "oo"
-            elif vid == 6 and gv == "ih":
-                ev["vis"] = "ih"
-            elif vid == 12 and idx + 1 < len(events) and events[idx + 1]["vis"] in _VOWEL_VIS:
-                ev["vis"] = events[idx + 1]["vis"]
+            if vid not in (8, 9, 10, 11, 12) and ev["vis"] in _VOWEL_VIS and gv in _VOWEL_VIS:
+                ev["vis"] = gv
         ev["syl"] = last_syl
+    # Refine aspirate 'h' (vid 12) after vowels are resolved so it coarticulates cleanly
+    for idx, ev in enumerate(events):
+        if ev["vid"] == 12 and idx + 1 < len(events) and events[idx + 1]["vis"] in _VOWEL_VIS:
+            ev["vis"] = events[idx + 1]["vis"]
 
     n_syls = len(syl_visemes)
     syl_bounds: Dict[int, List[float]] = {}
@@ -389,21 +387,21 @@ def _align_events_to_syllables(
 def _pack_clip(item: dict, syl_visemes: Sequence[Sequence[str]], align_syls: bool = True) -> dict:
     expanded, t_start, t_end = _expand_sapi_events(item.get("vis") or [])
     wav_b64, dur_ms = _trim_wav_b64(item["wav"], t_start, t_end)
-    if align_syls:
-        aligned, ranges = _align_events_to_syllables(expanded, syl_visemes)
-    else:
-        for ev in expanded:
+    aligned, ranges = _align_events_to_syllables(expanded, syl_visemes)
+    if not align_syls:
+        for ev in aligned:
             ev["syl"] = 0
-        aligned = expanded
         ranges = [{"syl": 0, "start": 0.0, "end": dur_ms}]
 
     keys = [{"t": 0.0, "vis": "rest", "syl": -1}]
     for ev in aligned:
-        dur = max(25.0, float(ev["d"]))
-        peak_t = round(float(ev["t"]) + dur * 0.48, 1)
-        keys.append({"t": peak_t, "vis": ev["vis"], "syl": ev["syl"]})
-        if ev["vis"] in _VOWEL_VIS and dur > 85.0:
-            keys.append({"t": round(peak_t + dur * 0.24, 1), "vis": ev["vis"], "syl": ev["syl"]})
+        t0 = float(ev["t"])
+        dur = max(28.0, float(ev["d"]))
+        if ev["vis"] in _VOWEL_VIS:
+            keys.append({"t": round(t0 + dur * 0.28, 1), "vis": ev["vis"], "syl": ev["syl"]})
+            keys.append({"t": round(t0 + dur * 0.72, 1), "vis": ev["vis"], "syl": ev["syl"]})
+        else:
+            keys.append({"t": round(t0 + dur * 0.45, 1), "vis": ev["vis"], "syl": ev["syl"]})
     speech_end = max((k["t"] for k in keys), default=0.0) + 25.0
     end_t = max(speech_end + 45.0, dur_ms)
     keys.append({"t": round(end_t, 1), "vis": "rest", "syl": -1})
