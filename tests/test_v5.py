@@ -284,12 +284,12 @@ class TestComposeAndHomeAccuracies(unittest.TestCase):
         self.assertEqual(g_in.bcp47, "en-IN")
         self.assertEqual(g_in.syllables, ["heh", "loh"])
         self.assertEqual(len(g_in.mouth_shapes), 2)
-        self.assertEqual(len(g_in.visemes), 2)
-        self.assertIn("alv", g_in.visemes[1])
+        self.assertEqual(g_in.visemes, [["eh"], ["alv", "oh", "oo"]])
 
         g_uk = pronounce_guide.build_sounds_like("hello", "British English pronunciation", lex=lex, wikt=wikt)
         self.assertEqual(g_uk.bcp47, "en-GB")
         self.assertIn("Wiktionary", g_uk.source)
+        self.assertEqual(g_uk.visemes, [["uh"], ["alv", "oh", "oo"]])
 
         g_merge = pronounce_guide.build_sounds_like(
             "beautiful looks", "American English pronunciation", lex=lex,
@@ -297,13 +297,21 @@ class TestComposeAndHomeAccuracies(unittest.TestCase):
         )
         self.assertEqual(len(g_merge.syllables), 4)
         self.assertEqual(g_merge.stress[3], 1)
+        self.assertEqual(g_merge.visemes[0], ["bilabial", "ee", "oo"])
+        self.assertEqual(g_merge.word_boundaries, [(0, 0), (10, 3)])
 
-        html = ui.pronunciation_card_html(g_in, uid="testcard")
+        g_orth = pronounce_guide.build_sounds_like("shooth", "American English pronunciation")
+        self.assertEqual(g_orth.visemes[0], ["pal", "oo", "th"])
+
+        html = ui.pronunciation_card_html(g_merge, uid="testcard")
         self.assertIn("Sounds like", html)
         self.assertIn("Slow", html)
         self.assertIn("speechSynthesis", html)
-        self.assertIn("heh", html)
-        self.assertIn("loh", html)
+        self.assertIn("onboundary", html)
+        self.assertIn("wordBounds", html)
+        self.assertIn("VDUR", html)
+        self.assertIn("byoo", html)
+        self.assertIn("luuks", html)
 
 
 if __name__ == "__main__":

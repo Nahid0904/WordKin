@@ -783,11 +783,12 @@ def meaning_prediction_card(info: dict) -> str:
 
 
 def pronunciation_card_html(guide, uid: str = "wkpg") -> str:
-    """Interactive Sounds-like pronunciation card with Slow toggle, speech playback, and fluid 60fps viseme animation."""
+    """Interactive Sounds-like pronunciation card with Slow toggle, speech playback, and audio-synced 60fps visemes."""
     syls = list(guide.syllables or [guide.word])
     stress = list(guide.stress or [1] * len(syls))
     shapes = list(guide.mouth_shapes or ["mid"] * len(syls))
     visemes = list(getattr(guide, "visemes", None) or [[s] for s in shapes])
+    word_bounds = [list(wb) for wb in (getattr(guide, "word_boundaries", None) or [])]
     spans = []
     for i, (s, st_val) in enumerate(zip(syls, stress)):
         if i:
@@ -802,6 +803,7 @@ def pronunciation_card_html(guide, uid: str = "wkpg") -> str:
         "stress": stress,
         "shapes": shapes,
         "visemes": visemes,
+        "wordBounds": word_bounds,
     })
     safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", uid) or "wkpg"
     return f"""<!DOCTYPE html>
@@ -822,11 +824,11 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
 .wk-psounds{{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}}
 .wk-respell{{font-size:clamp(1.6rem,4vw,2.2rem);line-height:1.15;letter-spacing:-0.01em;cursor:pointer;user-select:none;}}
 .wk-dot{{opacity:0.55;margin:0 2px;}}
-.wk-syl{{transition:color 0.16s ease,transform 0.16s ease;display:inline-block;opacity:0.78;font-weight:400;border-radius:6px;padding:0 2px;}}
+.wk-syl{{transition:color 0.14s ease,transform 0.14s ease;display:inline-block;opacity:0.78;font-weight:400;border-radius:6px;padding:0 2px;}}
 .wk-syl.wk-pri{{font-weight:800;opacity:1;}}
 .wk-syl.wk-sec{{font-weight:600;opacity:0.92;}}
 .wk-syl:hover{{opacity:1;text-decoration:underline dotted rgba(216,22,16,0.5);}}
-.wk-syl.active{{color:#D81610;transform:translateY(-2px) scale(1.04);opacity:1;}}
+.wk-syl.active{{color:#D81610;transform:translateY(-2px) scale(1.05);opacity:1;}}
 .wk-spk-wrap{{position:relative;display:inline-flex;align-items:center;justify-content:center;}}
 .wk-spk-ring{{position:absolute;inset:-4px;border-radius:999px;border:2px solid #D81610;opacity:0;pointer-events:none;}}
 .wk-spk.playing + .wk-spk-ring{{animation:wkSpkRing 0.95s ease-out infinite;}}
@@ -948,34 +950,70 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
   }} catch(e) {{}}
 
   const VPOSE = {{
-    rest:     {{w: 42, topO: 0.0, botO: 0.0,  jaw: 0.0,  tY: 6.0,  tuck: 0.0}},
-    bilabial: {{w: 40, topO: -0.6, botO: -0.4, jaw: 0.5,  tY: 5.5,  tuck: 0.0}},
-    fv:       {{w: 39, topO: 2.2, botO: 1.5,  jaw: 1.8,  tY: 4.5,  tuck: 3.5}},
-    th:       {{w: 39, topO: 3.0, botO: 3.6,  jaw: 3.2,  tY: -3.2, tuck: 0.0}},
-    alv:      {{w: 38, topO: 2.8, botO: 4.2,  jaw: 3.5,  tY: -4.8, tuck: 0.0}},
-    pal:      {{w: 30, topO: 3.5, botO: 5.8,  jaw: 4.5,  tY: -1.5, tuck: 0.0}},
-    vel:      {{w: 37, topO: 3.0, botO: 5.2,  jaw: 4.0,  tY: 1.0,  tuck: 0.0}},
-    mid:      {{w: 37, topO: 4.2, botO: 8.8,  jaw: 6.2,  tY: 2.2,  tuck: 0.0}},
-    wide:     {{w: 34, topO: 5.8, botO: 16.5, jaw: 12.2, tY: 6.5,  tuck: 0.0}},
-    round:    {{w: 20, topO: 4.8, botO: 11.4, jaw: 7.4,  tY: 3.5,  tuck: 0.0}},
-    smile:    {{w: 46, topO: 4.2, botO: 6.2,  jaw: 3.8,  tY: -1.2, tuck: 0.0}},
+    rest:     {{w: 42, topO:  0.0, botO:  0.0, jaw:  0.0, tY:  6.0, tuck: 0.0}},
+    bilabial: {{w: 39, topO: -1.4, botO: -1.0, jaw:  0.4, tY:  5.5, tuck: 0.0}},
+    fv:       {{w: 39, topO:  3.4, botO:  1.4, jaw:  1.8, tY:  4.5, tuck: 4.0}},
+    th:       {{w: 38, topO:  3.2, botO:  4.4, jaw:  3.2, tY: -5.2, tuck: 0.0}},
+    sz:       {{w: 43, topO:  2.8, botO:  3.0, jaw:  1.6, tY: -1.8, tuck: 0.0}},
+    alv:      {{w: 38, topO:  3.0, botO:  5.0, jaw:  3.6, tY: -5.6, tuck: 0.0}},
+    pal:      {{w: 26, topO:  3.8, botO:  5.4, jaw:  4.0, tY: -1.2, tuck: 0.0}},
+    vel:      {{w: 36, topO:  3.0, botO:  5.8, jaw:  4.4, tY:  2.5, tuck: 0.0}},
+    ee:       {{w: 47, topO:  4.0, botO:  4.6, jaw:  2.6, tY: -1.6, tuck: 0.0}},
+    ih:       {{w: 43, topO:  3.6, botO:  6.6, jaw:  4.6, tY:  0.4, tuck: 0.0}},
+    eh:       {{w: 41, topO:  4.4, botO:  9.6, jaw:  7.0, tY:  2.6, tuck: 0.0}},
+    uh:       {{w: 36, topO:  3.4, botO:  7.0, jaw:  5.0, tY:  2.8, tuck: 0.0}},
+    wide:     {{w: 36, topO:  5.6, botO: 15.8, jaw: 12.0, tY:  6.8, tuck: 0.0}},
+    aw:       {{w: 27, topO:  4.8, botO: 12.6, jaw:  9.0, tY:  4.8, tuck: 0.0}},
+    oh:       {{w: 22, topO:  3.8, botO:  9.4, jaw:  6.6, tY:  3.4, tuck: 0.0}},
+    oo:       {{w: 16, topO:  2.6, botO:  5.0, jaw:  4.0, tY:  3.0, tuck: 0.0}},
+    mid:      {{w: 36, topO:  3.4, botO:  7.0, jaw:  5.0, tY:  2.8, tuck: 0.0}},
+    round:    {{w: 19, topO:  3.4, botO:  7.2, jaw:  5.2, tY:  3.2, tuck: 0.0}},
+    smile:    {{w: 45, topO:  3.8, botO:  5.4, jaw:  3.4, tY: -0.8, tuck: 0.0}},
+  }};
+
+  const IS_CONS = {{bilabial:1, fv:1, th:1, sz:1, alv:1, pal:1, vel:1}};
+  const VDUR = {{
+    bilabial: 52, fv: 68, th: 68, sz: 72, alv: 52, pal: 68, vel: 50,
+    uh: 95, ih: 100, eh: 115, ee: 128, wide: 138, aw: 132, oh: 108, oo: 112,
+    mid: 100, round: 140, smile: 125,
   }};
 
   let slow = false;
   let rafId = null;
   let startTimer = null;
+  let cachedVoices = [];
+
+  function loadVoices() {{
+    if (!("speechSynthesis" in window)) return [];
+    cachedVoices = window.speechSynthesis.getVoices() || [];
+    return cachedVoices;
+  }}
+  if ("speechSynthesis" in window) {{
+    loadVoices();
+    try {{ window.speechSynthesis.addEventListener("voiceschanged", loadVoices); }} catch(e) {{}}
+  }}
+
+  function getCalStore() {{
+    try {{
+      const root = window.top || window;
+      if (!root._wkVoiceCal) root._wkVoiceCal = {{}};
+      return root._wkVoiceCal;
+    }} catch(e) {{
+      return (window._wkVoiceCal = window._wkVoiceCal || {{}});
+    }}
+  }}
 
   function drawPose(p) {{
     const w = p.w, tO = p.topO, bO = p.botO, j = p.jaw, tY = p.tY, tuck = p.tuck;
     const lx = 80 - w, rx = 80 + w;
     const baseY = 56;
-    const uInnerY = baseY - Math.max(0, tO);
-    const lInnerY = baseY + Math.max(0, bO) - tuck * 0.6;
+    const press = Math.max(0, -Math.min(tO, bO));
+    const uInnerY = baseY - Math.max(0, tO) + press * 0.35;
+    const lInnerY = baseY + Math.max(0, bO) - tuck * 0.62 - press * 0.35;
     const openGap = Math.max(0, lInnerY - uInnerY);
 
-    // Upper lip (Cupid's bow curve)
-    const uBow = uInnerY - 6.8;
-    const uDip = uInnerY - 4.4;
+    const uBow = uInnerY - 6.8 + press * 0.55;
+    const uDip = uInnerY - 4.4 + press * 0.45;
     ulip.setAttribute("d",
       `M ${{lx.toFixed(1)}} ${{baseY}} ` +
       `C ${{(80 - w*0.58).toFixed(1)}} ${{(uBow - 1).toFixed(1)}} ${{(80 - w*0.24).toFixed(1)}} ${{uBow.toFixed(1)}} 80 ${{uDip.toFixed(1)}} ` +
@@ -983,8 +1021,7 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
       `Q 80 ${{(uInnerY + 1.2).toFixed(1)}} ${{lx.toFixed(1)}} ${{baseY}} Z`
     );
 
-    // Lower lip cushion
-    const lBot = lInnerY + 9.2 - tuck * 0.4;
+    const lBot = lInnerY + 9.2 - tuck * 0.45 - press * 0.35;
     llip.setAttribute("d",
       `M ${{lx.toFixed(1)}} ${{baseY}} ` +
       `Q 80 ${{(lInnerY - 0.5).toFixed(1)}} ${{rx.toFixed(1)}} ${{baseY}} ` +
@@ -997,25 +1034,31 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
     cav.setAttribute("d", cavD);
     cavMask.setAttribute("d", cavD);
 
-    if (openGap > 1.8) {{
-      cav.setAttribute("opacity", "1");
-      seam.setAttribute("opacity", "0");
-      teeth.setAttribute("opacity", openGap > 3.2 ? "0.95" : "0");
+    if (openGap > 0.8) {{
+      const cavOp = Math.min(1, (openGap - 0.8) / 1.4);
+      cav.setAttribute("opacity", cavOp.toFixed(2));
+      seam.setAttribute("opacity", Math.max(0, 1 - cavOp).toFixed(2));
+      const rawTeeth = Math.min(0.95, Math.max(tuck > 1.0 ? 0.92 : 0, (openGap - 0.9) / 2.2));
+      const roundMute = Math.min(1, Math.max(0.18, (w - 17) / 14));
+      teeth.setAttribute("opacity", (rawTeeth * roundMute).toFixed(2));
       const teethY = uInnerY + 4.4;
+      const tSpan = Math.max(4, w - 7);
       teeth.setAttribute("d",
-        `M ${{(lx + 7).toFixed(1)}} ${{(uInnerY - 1).toFixed(1)}} Q 80 ${{(uInnerY + 0.5).toFixed(1)}} ${{(rx - 7).toFixed(1)}} ${{(uInnerY - 1).toFixed(1)}} ` +
-        `L ${{(rx - 9).toFixed(1)}} ${{teethY.toFixed(1)}} Q 80 ${{(teethY + 1.2).toFixed(1)}} ${{(lx + 9).toFixed(1)}} ${{teethY.toFixed(1)}} Z`
+        `M ${{(80 - tSpan).toFixed(1)}} ${{(uInnerY - 1).toFixed(1)}} Q 80 ${{(uInnerY + 0.5).toFixed(1)}} ${{(80 + tSpan).toFixed(1)}} ${{(uInnerY - 1).toFixed(1)}} ` +
+        `L ${{(80 + tSpan - 2).toFixed(1)}} ${{teethY.toFixed(1)}} Q 80 ${{(teethY + 1.2).toFixed(1)}} ${{(80 - tSpan + 2).toFixed(1)}} ${{teethY.toFixed(1)}} Z`
       );
       const tTop = lInnerY - 4.5 + tY;
+      const tgSpan = Math.max(5, w - 6);
       tongue.setAttribute("d",
-        `M ${{(lx + 6).toFixed(1)}} ${{(lInnerY + 4).toFixed(1)}} Q 80 ${{tTop.toFixed(1)}} ${{(rx - 6).toFixed(1)}} ${{(lInnerY + 4).toFixed(1)}} ` +
-        `L ${{(rx - 4).toFixed(1)}} ${{(lInnerY + 18).toFixed(1)}} L ${{(lx + 4).toFixed(1)}} ${{(lInnerY + 18).toFixed(1)}} Z`
+        `M ${{(80 - tgSpan).toFixed(1)}} ${{(lInnerY + 4).toFixed(1)}} Q 80 ${{tTop.toFixed(1)}} ${{(80 + tgSpan).toFixed(1)}} ${{(lInnerY + 4).toFixed(1)}} ` +
+        `L ${{(80 + tgSpan - 2).toFixed(1)}} ${{(lInnerY + 18).toFixed(1)}} L ${{(80 - tgSpan + 2).toFixed(1)}} ${{(lInnerY + 18).toFixed(1)}} Z`
       );
     }} else {{
       cav.setAttribute("opacity", "0");
       teeth.setAttribute("opacity", "0");
       seam.setAttribute("opacity", "1");
-      seam.setAttribute("d", `M ${{(lx + 1).toFixed(1)}} ${{baseY}} Q 80 ${{(baseY + 1.4 - tO).toFixed(1)}} ${{(rx - 1).toFixed(1)}} ${{baseY}}`);
+      seam.setAttribute("stroke-width", (2.1 + press * 0.45).toFixed(2));
+      seam.setAttribute("d", `M ${{(lx + 1).toFixed(1)}} ${{baseY}} Q 80 ${{(baseY + 1.4 - tO * 0.5).toFixed(1)}} ${{(rx - 1).toFixed(1)}} ${{baseY}}`);
     }}
 
     jaw.setAttribute("d", `M 8 64 Q 80 ${{(121 + j).toFixed(1)}} 152 64`);
@@ -1023,25 +1066,42 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
     chin.setAttribute("d", `M 67 ${{(84 + j * 0.78).toFixed(1)}} Q 80 ${{(81 + j * 0.78).toFixed(1)}} 93 ${{(84 + j * 0.78).toFixed(1)}}`);
   }}
 
-  function buildTimeline(singleIdx) {{
-    const mult = slow ? 1.85 : 1.0;
+  function buildTimeline(singleIdx, calFactor) {{
+    const baseRate = slow ? 0.62 : 0.96;
+    const rateFactor = (calFactor || 1.0) / baseRate;
     const keys = [{{t: 0, pose: VPOSE.rest, syl: -1}}];
-    let curT = 35;
+    const sylRanges = [];
+    let curT = 16;
     const idxs = singleIdx !== null ? [singleIdx] : D.syllables.map((_, i) => i);
-    idxs.forEach((sIdx) => {{
-      const seq = (D.visemes && D.visemes[sIdx] && D.visemes[sIdx].length) ? D.visemes[sIdx] : [D.shapes[sIdx] || "mid"];
-      const isPri = D.stress[sIdx] === 1;
-      const sylDur = (isPri ? 340 : 230) * mult;
-      const step = sylDur / (seq.length + 0.35);
-      seq.forEach((vName, vi) => {{
-        curT += step * (vi === 0 ? 0.65 : 1.0);
-        keys.push({{t: curT, pose: VPOSE[vName] || VPOSE.mid, syl: sIdx}});
+    const lastPos = idxs.length - 1;
+
+    idxs.forEach((sIdx, pos) => {{
+      const seq = (D.visemes && D.visemes[sIdx] && D.visemes[sIdx].length)
+        ? D.visemes[sIdx] : [D.shapes[sIdx] || "uh"];
+      const st = D.stress[sIdx] || 0;
+      let vScale = st === 1 ? 1.38 : (st === 2 ? 1.15 : 0.86);
+      if (pos === lastPos) vScale *= 1.12;
+      const sylStart = curT;
+
+      seq.forEach((vName) => {{
+        const pose = VPOSE[vName] || VPOSE.uh;
+        const isCons = !!IS_CONS[vName];
+        const baseDur = VDUR[vName] || 100;
+        const dur = baseDur * (isCons ? 1.0 : vScale) * rateFactor;
+        const peakT = curT + dur * (isCons ? 0.55 : 0.45);
+        keys.push({{t: peakT, pose: pose, syl: sIdx}});
+        if (!isCons && dur > 80) {{
+          keys.push({{t: peakT + dur * 0.24, pose: pose, syl: sIdx}});
+        }}
+        curT += dur;
       }});
-      curT += step * 0.35;
+      sylRanges.push({{syl: sIdx, start: sylStart, end: curT}});
     }});
-    curT += 140 * mult;
+
+    const speechEnd = curT;
+    curT += 85;
     keys.push({{t: curT, pose: VPOSE.rest, syl: -1}});
-    return {{keys, total: curT}};
+    return {{keys, sylRanges, speechEnd, total: curT}};
   }}
 
   function stopAnim() {{
@@ -1053,31 +1113,57 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
     drawPose(VPOSE.rest);
   }}
 
-  function playTimeline(singleIdx) {{
+  function playTimeline(singleIdx, calFactor, syncState) {{
     stopAnim();
-    const tl = buildTimeline(singleIdx);
-    const t0 = performance.now();
+    const tl = buildTimeline(singleIdx, calFactor);
+    syncState.tl = tl;
+    let prevNow = performance.now();
+    let animT = 0;
     playBtn.classList.add("playing");
     mbox.classList.add("speaking");
 
     function frame(now) {{
-      const elapsed = now - t0;
-      if (elapsed >= tl.total) {{
+      const dt = Math.min(48, Math.max(0, now - prevNow));
+      prevNow = now;
+
+      let speed = 1.0;
+      if (syncState.ended) {{
+        speed = animT < tl.speechEnd ? 2.5 : 1.0;
+      }} else if (syncState.hasAudio && animT >= tl.speechEnd - 18) {{
+        speed = 0.12;
+      }}
+      animT += dt * speed;
+
+      if (syncState.seekTo !== null) {{
+        animT = animT + (syncState.seekTo - animT) * 0.45;
+        if (Math.abs(syncState.seekTo - animT) < 6) syncState.seekTo = null;
+      }}
+
+      if (animT >= tl.total) {{
         stopAnim();
         return;
       }}
+
       let i = 0;
-      while (i + 1 < tl.keys.length && tl.keys[i + 1].t < elapsed) i++;
+      while (i + 1 < tl.keys.length && tl.keys[i + 1].t < animT) i++;
       const k0 = tl.keys[i], k1 = tl.keys[Math.min(i + 1, tl.keys.length - 1)];
       const span = Math.max(1, k1.t - k0.t);
-      const u = Math.min(1, Math.max(0, (elapsed - k0.t) / span));
+      const u = Math.min(1, Math.max(0, (animT - k0.t) / span));
       const e = 0.5 - 0.5 * Math.cos(Math.PI * u);
       const pose = {{}};
       ["w", "topO", "botO", "jaw", "tY", "tuck"].forEach(k => {{
         pose[k] = k0.pose[k] + (k1.pose[k] - k0.pose[k]) * e;
       }});
       drawPose(pose);
-      const activeSyl = u < 0.55 ? k0.syl : k1.syl;
+
+      let activeSyl = -1;
+      for (let r = 0; r < tl.sylRanges.length; r++) {{
+        const sr = tl.sylRanges[r];
+        if (animT >= sr.start && animT <= sr.end) {{
+          activeSyl = sr.syl;
+          break;
+        }}
+      }}
       txtEl.querySelectorAll(".wk-syl").forEach(el => {{
         el.classList.toggle("active", +el.getAttribute("data-idx") === activeSyl);
       }});
@@ -1089,32 +1175,70 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
   function speak(singleIdx = null) {{
     stopAnim();
     const spokenText = singleIdx !== null ? (D.syllables[singleIdx] || D.word) : D.word;
+    const calStore = getCalStore();
+    let voiceKey = D.bcp47 + (slow ? "_slow" : "_norm");
+    let chosenVoice = null;
+    if ("speechSynthesis" in window) {{
+      const voices = cachedVoices.length ? cachedVoices : loadVoices();
+      const prefix = D.bcp47.toLowerCase();
+      chosenVoice = voices.find(v => (v.lang || "").toLowerCase() === prefix)
+        || voices.find(v => (v.lang || "").toLowerCase().startsWith(prefix.split("-")[0]))
+        || null;
+      if (chosenVoice) voiceKey = (chosenVoice.voiceURI || chosenVoice.name) + (slow ? "_slow" : "_norm");
+    }}
+    const calFactor = calStore[voiceKey] || 1.0;
+    const syncState = {{ended: false, hasAudio: false, seekTo: null, tl: null}};
     let started = false;
-    function kick() {{
+    let startedAt = 0;
+
+    function kick(hasAudio) {{
       if (started) return;
       started = true;
-      playTimeline(singleIdx);
+      startedAt = performance.now();
+      syncState.hasAudio = !!hasAudio;
+      playTimeline(singleIdx, calFactor, syncState);
     }}
+
     if ("speechSynthesis" in window) {{
       try {{
         window.speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(spokenText);
         u.lang = D.bcp47;
         u.rate = slow ? 0.56 : 0.94;
-        const voices = window.speechSynthesis.getVoices() || [];
-        const prefix = D.bcp47.toLowerCase();
-        const exact = voices.find(v => (v.lang || "").toLowerCase() === prefix);
-        const langFam = voices.find(v => (v.lang || "").toLowerCase().startsWith(prefix.split("-")[0]));
-        if (exact) u.voice = exact;
-        else if (langFam) u.voice = langFam;
-        u.onstart = kick;
-        u.onerror = kick;
+        if (chosenVoice) u.voice = chosenVoice;
+        u.onstart = () => kick(true);
+        u.onerror = () => {{ syncState.ended = true; kick(false); }};
+        u.onboundary = (ev) => {{
+          if (!syncState.tl || singleIdx !== null || ev.name !== "word") return;
+          const ci = ev.charIndex || 0;
+          if (ci <= 0 || !D.wordBounds || !D.wordBounds.length) return;
+          let targetSyl = -1;
+          for (let b = 0; b < D.wordBounds.length; b++) {{
+            if (ci >= D.wordBounds[b][0]) targetSyl = D.wordBounds[b][1];
+          }}
+          if (targetSyl >= 0) {{
+            const sr = syncState.tl.sylRanges.find(x => x.syl === targetSyl);
+            if (sr) syncState.seekTo = sr.start;
+          }}
+        }};
+        u.onend = () => {{
+          syncState.ended = true;
+          if (started && startedAt && syncState.tl && singleIdx === null) {{
+            const actualMs = performance.now() - startedAt;
+            const predMs = Math.max(80, syncState.tl.speechEnd / calFactor);
+            const rawRatio = actualMs / predMs;
+            if (rawRatio > 0.45 && rawRatio < 2.2) {{
+              const clamped = Math.min(1.65, Math.max(0.60, rawRatio));
+              calStore[voiceKey] = calFactor * 0.55 + clamped * 0.45;
+            }}
+          }}
+        }};
         window.speechSynthesis.speak(u);
-        startTimer = setTimeout(kick, 240);
+        startTimer = setTimeout(() => kick(false), 300);
         return;
       }} catch(e) {{}}
     }}
-    kick();
+    kick(false);
   }}
 
   slowBtn.addEventListener("click", () => {{

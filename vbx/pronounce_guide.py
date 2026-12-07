@@ -72,43 +72,136 @@ _IPA_CONS: Dict[str, str] = {
 }
 
 
+_ARPABET_VOWEL_VISEMES: Dict[str, List[str]] = {
+    "IY": ["ee"],
+    "IH": ["ih"],
+    "EY": ["eh", "ee"],
+    "EH": ["eh"],
+    "AE": ["wide"],
+    "AA": ["wide"],
+    "AO": ["aw"],
+    "AH": ["uh"],
+    "ER": ["uh", "pal"],
+    "AW": ["wide", "oo"],
+    "AY": ["wide", "ee"],
+    "OW": ["oh", "oo"],
+    "OY": ["aw", "ee"],
+    "UW": ["oo"],
+    "UH": ["oo"],
+}
+
+_IPA_DIPHTHONG_VISEMES: Dict[str, List[str]] = {
+    "eɪ": ["eh", "ee"],
+    "aɪ": ["wide", "ee"],
+    "ɔɪ": ["aw", "ee"],
+    "aʊ": ["wide", "oo"],
+    "oʊ": ["oh", "oo"],
+    "əʊ": ["oh", "oo"],
+    "ɪə": ["ih", "uh"],
+    "eə": ["eh", "uh"],
+    "ʊə": ["oo", "uh"],
+}
+
+_IPA_VOWEL_VISEMES: Dict[str, List[str]] = {
+    "i": ["ee"],
+    "ɪ": ["ih"],
+    "e": ["eh"],
+    "ɛ": ["eh"],
+    "æ": ["wide"],
+    "ɑ": ["wide"],
+    "a": ["wide"],
+    "ɒ": ["aw"],
+    "ɔ": ["aw"],
+    "ʌ": ["uh"],
+    "ə": ["uh"],
+    "ɜ": ["uh"],
+    "ɚ": ["uh", "pal"],
+    "ɝ": ["uh", "pal"],
+    "ʊ": ["oo"],
+    "u": ["oo"],
+    "o": ["oh"],
+}
+
 _CONS_VISEME: Dict[str, str] = {
     "P": "bilabial", "B": "bilabial", "M": "bilabial",
     "p": "bilabial", "b": "bilabial", "m": "bilabial",
     "F": "fv", "V": "fv", "f": "fv", "v": "fv",
     "TH": "th", "DH": "th", "θ": "th", "ð": "th",
-    "T": "alv", "D": "alv", "N": "alv", "L": "alv", "S": "alv", "Z": "alv",
-    "t": "alv", "d": "alv", "n": "alv", "l": "alv", "s": "alv", "z": "alv", "ɾ": "alv",
-    "SH": "pal", "ZH": "pal", "CH": "pal", "JH": "pal", "R": "pal", "W": "round",
-    "ʃ": "pal", "ʒ": "pal", "tʃ": "pal", "ʧ": "pal", "dʒ": "pal", "ʤ": "pal", "r": "pal", "ɹ": "pal", "w": "round",
-    "K": "vel", "G": "vel", "NG": "vel", "HH": "mid", "Y": "smile",
-    "k": "vel", "g": "vel", "ɡ": "vel", "ŋ": "vel", "h": "mid", "j": "smile",
+    "S": "sz", "Z": "sz", "s": "sz", "z": "sz",
+    "T": "alv", "D": "alv", "N": "alv", "L": "alv",
+    "t": "alv", "d": "alv", "n": "alv", "l": "alv", "ɾ": "alv",
+    "SH": "pal", "ZH": "pal", "CH": "pal", "JH": "pal", "R": "pal",
+    "ʃ": "pal", "ʒ": "pal", "tʃ": "pal", "ʧ": "pal", "dʒ": "pal", "ʤ": "pal", "r": "pal", "ɹ": "pal",
+    "W": "oo", "w": "oo",
+    "K": "vel", "G": "vel", "NG": "vel",
+    "k": "vel", "g": "vel", "ɡ": "vel", "ŋ": "vel",
+    "Y": "ee", "j": "ee",
+    # Aspirate 'h' coarticulates cleanly into the following vowel rather than freezing lips
+    "HH": "", "h": "",
 }
+
+_VOWEL_SHAPE_TO_VISEME = {"wide": "wide", "round": "oo", "smile": "ee", "mid": "uh"}
+
+_ORTH_DIGRAPHS: List[Tuple[str, List[str]]] = [
+    ("th", ["th"]), ("sh", ["pal"]), ("ch", ["pal"]), ("ph", ["fv"]),
+    ("wh", ["oo"]), ("qu", ["vel", "oo"]), ("ng", ["vel"]), ("ck", ["vel"]),
+    ("ee", ["ee"]), ("ea", ["ee"]), ("ie", ["ee"]),
+    ("oo", ["oo"]), ("ou", ["wide", "oo"]), ("ow", ["oh", "oo"]), ("oa", ["oh", "oo"]),
+    ("ai", ["eh", "ee"]), ("ay", ["eh", "ee"]), ("ei", ["eh", "ee"]), ("ey", ["eh", "ee"]),
+    ("au", ["aw"]), ("aw", ["aw"]), ("oi", ["aw", "ee"]), ("oy", ["aw", "ee"]),
+]
+
+
+def _push_visemes(dst: List[str], seq: Sequence[str]) -> None:
+    for v in seq:
+        if v and (not dst or dst[-1] != v):
+            dst.append(v)
 
 
 def _orth_visemes(syl: str, vowel_shape: str) -> List[str]:
+    """Phonotactic digraph-aware fallback viseme sequence when a coined word lacks phones."""
     s = re.sub(r"[^a-z]", "", syl.lower())
     out: List[str] = []
-    if s:
-        c0 = s[0]
-        if c0 in "pbm":
-            out.append("bilabial")
-        elif c0 in "fv":
-            out.append("fv")
-        elif c0 in "tdnlsz":
-            out.append("alv")
-        elif c0 in "w":
-            out.append("round")
-    out.append(vowel_shape)
-    if len(s) >= 2:
-        c1 = s[-1]
-        if c1 in "pbm":
-            out.append("bilabial")
-        elif c1 in "fv":
-            out.append("fv")
-        elif c1 in "tdnlsz":
-            out.append("alv")
-    return out
+    i = 0
+    while i < len(s):
+        matched = False
+        if i + 2 <= len(s):
+            two = s[i : i + 2]
+            for dg, vseq in _ORTH_DIGRAPHS:
+                if two == dg:
+                    _push_visemes(out, vseq)
+                    i += 2
+                    matched = True
+                    break
+            if matched:
+                continue
+        ch = s[i]
+        if ch in "pbm":
+            _push_visemes(out, ["bilabial"])
+        elif ch in "fv":
+            _push_visemes(out, ["fv"])
+        elif ch in "sz":
+            _push_visemes(out, ["sz"])
+        elif ch in "tdnl":
+            _push_visemes(out, ["alv"])
+        elif ch in "rj":
+            _push_visemes(out, ["pal"])
+        elif ch == "w":
+            _push_visemes(out, ["oo"])
+        elif ch in "kcgqx":
+            _push_visemes(out, ["vel"])
+        elif ch == "a":
+            _push_visemes(out, ["wide"])
+        elif ch == "e":
+            _push_visemes(out, ["eh"])
+        elif ch in "iy":
+            _push_visemes(out, ["ih"])
+        elif ch == "o":
+            _push_visemes(out, ["oh"])
+        elif ch == "u":
+            _push_visemes(out, ["uh"])
+        i += 1
+    return out or [_VOWEL_SHAPE_TO_VISEME.get(vowel_shape, "uh")]
 
 
 @dataclass
@@ -121,6 +214,7 @@ class SoundsLikeGuide:
     mouth_shapes: List[str]     # per-syllable nucleus shape: wide | round | smile | mid | bilabial
     source: str                 # honest provenance of transcription/respelling
     visemes: List[List[str]] = field(default_factory=list)  # per-syllable ordered articulatory sequence
+    word_boundaries: List[Tuple[int, int]] = field(default_factory=list)  # [(char_idx, syl_idx), ...]
 
 
 def _strip_stress(ph: str) -> Tuple[str, Optional[int]]:
@@ -166,38 +260,45 @@ def _split_arpabet_syllables(phones: Sequence[str]) -> List[Tuple[List[str], str
 def _respell_arpabet_syl(onset: List[str], v_base: str, st: int, coda: List[str], bcp47: str) -> Tuple[str, str, List[str]]:
     o_str = "".join(_ARPABET_CONS.get(c, c.lower()) for c in onset)
     v_str, shape = _ARPABET_VOWELS.get(v_base, ("uh", "mid"))
+    v_vis = list(_ARPABET_VOWEL_VISEMES.get(v_base, [_VOWEL_SHAPE_TO_VISEME.get(shape, "uh")]))
 
     # Dialect-accurate realization rules over ARPABET
     if bcp47 in ("en-GB", "en-AU"):
         if v_base == "ER" and st == 0 and not coda:
-            v_str, shape = "uh", "mid"
-        if v_base == "AA" and coda and coda[0] == "R" and len(coda) == 1:
+            v_str, shape, v_vis = "uh", "mid", ["uh"]
+        elif v_base == "AA" and coda and coda[0] == "R" and len(coda) == 1:
             coda = []
-            v_str = "ah"
+            v_str, v_vis = "ah", ["wide"]
         elif v_base == "AO" and coda and coda[0] == "R" and len(coda) == 1:
             coda = []
-            v_str = "aw"
+            v_str, v_vis = "aw", ["aw"]
         elif coda and coda[0] == "R" and len(coda) == 1:
             coda = []
     elif bcp47 == "en-IN":
         if v_base == "ER" and st == 0 and not coda:
-            v_str, shape = "er", "mid"
+            v_str, shape, v_vis = "er", "mid", ["uh", "pal"]
         elif v_base == "AA" and not coda:
-            v_str, shape = "ah", "wide"
+            v_str, shape, v_vis = "ah", "wide", ["wide"]
 
     c_str = "".join(_ARPABET_CONS.get(c, c.lower()) for c in coda)
     if coda == ["L"] and v_base == "AH" and st == 0 and o_str:
-        v_str = "uh"
+        v_str, v_vis = "uh", ["uh"]
+
     vis: List[str] = []
-    if onset:
-        vis.append(_CONS_VISEME.get(onset[0], "mid"))
-    vis.append(shape)
-    if coda:
-        vis.append(_CONS_VISEME.get(coda[-1], "mid"))
+    for c in onset:
+        cv = _CONS_VISEME.get(c, "")
+        if cv:
+            _push_visemes(vis, [cv])
+    _push_visemes(vis, v_vis)
+    for c in coda:
+        cv = _CONS_VISEME.get(c, "")
+        if cv:
+            _push_visemes(vis, [cv])
+
     if onset and onset[0] in ("P", "B", "M") and shape == "mid":
         shape = "bilabial"
     chunk = f"{o_str}{v_str}{c_str}" or "uh"
-    return chunk, shape, vis
+    return chunk, shape, (vis or [_VOWEL_SHAPE_TO_VISEME.get(shape, "uh")])
 
 
 def _parse_ipa_to_guide(word: str, ipa: str, accent_label: str, bcp47: str, source: str) -> Optional[SoundsLikeGuide]:
@@ -247,7 +348,7 @@ def _parse_ipa_to_guide(word: str, ipa: str, accent_label: str, bcp47: str, sour
                 if seg.startswith(diph, i):
                     out_txt.append(rep)
                     sh = dsh
-                    vis_seq.append(dsh)
+                    _push_visemes(vis_seq, _IPA_DIPHTHONG_VISEMES.get(diph, [_VOWEL_SHAPE_TO_VISEME.get(dsh, "mid")]))
                     i += len(diph)
                     matched_diph = True
                     break
@@ -256,7 +357,7 @@ def _parse_ipa_to_guide(word: str, ipa: str, accent_label: str, bcp47: str, sour
             if seg.startswith("tʃ", i) or seg.startswith("dʒ", i):
                 c2 = seg[i : i + 2]
                 out_txt.append(_IPA_CONS[c2])
-                vis_seq.append(_CONS_VISEME.get(c2, "pal"))
+                _push_visemes(vis_seq, [_CONS_VISEME.get(c2, "pal")])
                 i += 2
                 continue
             ch = seg[i]
@@ -264,17 +365,19 @@ def _parse_ipa_to_guide(word: str, ipa: str, accent_label: str, bcp47: str, sour
                 rep, vsh = _IPA_VOWELS[ch]
                 out_txt.append(rep)
                 sh = vsh
-                vis_seq.append(vsh)
+                _push_visemes(vis_seq, _IPA_VOWEL_VISEMES.get(ch, [_VOWEL_SHAPE_TO_VISEME.get(vsh, "uh")]))
             elif ch in _IPA_CONS:
                 out_txt.append(_IPA_CONS[ch])
-                vis_seq.append(_CONS_VISEME.get(ch, "mid"))
+                cv = _CONS_VISEME.get(ch, "")
+                if cv:
+                    _push_visemes(vis_seq, [cv])
             i += 1
         txt = "".join(out_txt) or "uh"
         if seg and seg[0] in ("p", "b", "m") and sh == "mid":
             sh = "bilabial"
         chunks.append(txt)
         shapes.append(sh)
-        visemes.append(vis_seq or [sh])
+        visemes.append(vis_seq or [_VOWEL_SHAPE_TO_VISEME.get(sh, "uh")])
 
     return SoundsLikeGuide(
         word=word,
@@ -306,23 +409,48 @@ def _dialect_adjusted_cmu(phones: Sequence[str], word: str, bcp47: str) -> List[
     return list(phones)
 
 
-def _merge_constituent_phones(word: str, lex, pron) -> Optional[List[str]]:
-    """If word is 'w1 w2' or 'w1-w2', concatenate real constituent phones cleanly."""
-    parts = [t for t in word.strip().lower().replace("-", " ").split() if t]
-    if len(parts) < 2:
-        return None
-    out: List[str] = []
+def _lookup_word_phones(word: str, lex, pron, bcp47: str) -> Optional[List[str]]:
+    if lex is not None and word in lex:
+        variants = lex.entries.get(word, [])
+        if variants:
+            chosen = variants[0]
+            if bcp47 == "en-IN" and len(variants) > 1:
+                for v in variants:
+                    if any(ph.startswith(("EH", "AE", "AA")) for ph in v[:3]):
+                        chosen = v
+                        break
+            return list(chosen)
+    if pron is not None:
+        pr = pron.get(word)
+        if pr and getattr(pr, "detail", "") and any(ch in pr.detail for ch in "012"):
+            toks = pr.detail.split()
+            if any(t[-1] in "012" for t in toks):
+                return toks
+    return None
+
+
+def _merge_constituent_syls(
+    parts: Sequence[str], raw_word: str, lex, pron, bcp47: str
+) -> Optional[Tuple[List[Tuple[List[str], str, int, List[str]]], List[Tuple[int, int]]]]:
+    """Collect per-word ARPABET syllables cleanly without blurring across word boundaries."""
+    all_syls: List[Tuple[List[str], str, int, List[str]]] = []
+    boundaries: List[Tuple[int, int]] = []
+    cursor = 0
+    low = raw_word.lower()
     for part in parts:
-        c = lex.entries.get(part) if lex is not None else None
-        if c and c[0]:
-            out.extend(c[0])
-            continue
-        pr = pron.get(part) if pron is not None else None
-        if pr and pr.phones:
-            out.extend(pr.phones)
-            continue
-        return None
-    return out
+        idx = low.find(part, cursor)
+        if idx < 0:
+            idx = cursor
+        cursor = idx + len(part)
+        ph = _lookup_word_phones(part, lex, pron, bcp47)
+        if not ph:
+            return None
+        psyls = _split_arpabet_syllables(ph)
+        if not psyls:
+            return None
+        boundaries.append((idx, len(all_syls)))
+        all_syls.extend(psyls)
+    return all_syls, boundaries
 
 
 def build_sounds_like(
@@ -354,58 +482,51 @@ def build_sounds_like(
             if parsed:
                 return parsed
 
-    # 2. CMUdict ARPABET (including multi-variant picking for Indian English 'hello' -> EH variant if present)
-    phones: Optional[List[str]] = None
+    # 2. CMUdict / G2P ARPABET (preserving per-word syllable boundaries for compounds/merges)
+    syl_tuples: Optional[List[Tuple[List[str], str, int, List[str]]]] = None
+    word_bounds: List[Tuple[int, int]] = []
     src_note = ""
-    if constituent_words and len(list(constituent_words)) >= 2:
-        phones = _merge_constituent_phones(" ".join(constituent_words), lex, pron)
-        if phones:
-            src_note = f"Constituent phonology + {accent_label.split()[0]} pattern"
-    if phones is None and (" " in low or "-" in low):
-        phones = _merge_constituent_phones(low, lex, pron)
-        if phones:
-            src_note = f"CMU constituent phonology + {accent_label.split()[0]} pattern"
-    if phones is None and lex is not None and low in lex:
-        variants = lex.entries.get(low, [])
-        if variants:
-            chosen = variants[0]
-            if bcp47 == "en-IN" and len(variants) > 1:
-                # Prefer full/unreduced initial vowel variant when CMU lists one (e.g. hello: HH EH0 L OW1)
-                for v in variants:
-                    if any(ph.startswith(("EH", "AE", "AA")) for ph in v[:3]):
-                        chosen = v
-                        break
-            phones = list(chosen)
-            src_note = "CMUdict (en-US)" if bcp47 == "en-US" else f"CMUdict + {accent_label.split()[0]} pattern"
 
-    if phones is None and pron is not None and " " not in low:
-        pr = pron.get(low)
-        if pr and getattr(pr, "detail", "") and any(ch in pr.detail for ch in "012"):
-            toks = pr.detail.split()
-            if any(t[-1] in "012" for t in toks):
-                phones = toks
-                src_note = pr.source
+    parts = [t.strip().lower() for t in (constituent_words or []) if t and t.strip()]
+    if len(parts) < 2 and (" " in low or "-" in low):
+        parts = [t for t in low.replace("-", " ").split() if t]
 
-    if phones:
-        syl_tuples = _split_arpabet_syllables(phones)
-        if syl_tuples:
-            chunks, digits, shapes, visemes = [], [], [], []
-            for onset, v_base, st, coda in syl_tuples:
-                chunk, shape, vis = _respell_arpabet_syl(onset, v_base, st, coda, bcp47)
-                chunks.append(chunk)
-                digits.append(st)
-                shapes.append(shape)
-                visemes.append(vis)
-            if override_stress_idx is not None and 1 <= override_stress_idx <= len(digits):
-                digits = [1 if i == override_stress_idx else (2 if d == 1 else d) for i, d in enumerate(digits, 1)]
-                src_note = f"WordKin predicted stress (Syl {override_stress_idx})"
-            elif 1 not in digits and digits:
-                digits[0] = 1
-            return SoundsLikeGuide(
-                word=w, accent_label=accent_label, bcp47=bcp47,
-                syllables=chunks, stress=digits, mouth_shapes=shapes,
-                source=src_note or accent_label, visemes=visemes,
-            )
+    if len(parts) >= 2:
+        merged = _merge_constituent_syls(parts, w, lex, pron, bcp47)
+        if merged:
+            syl_tuples, word_bounds = merged
+            prefix = "Constituent" if constituent_words else "CMU constituent"
+            src_note = f"{prefix} phonology + {accent_label.split()[0]} pattern"
+
+    if syl_tuples is None:
+        phones = _lookup_word_phones(low, lex, pron, bcp47)
+        if phones:
+            syl_tuples = _split_arpabet_syllables(phones)
+            if lex is not None and low in lex:
+                src_note = "CMUdict (en-US)" if bcp47 == "en-US" else f"CMUdict + {accent_label.split()[0]} pattern"
+            elif pron is not None:
+                pr = pron.get(low)
+                src_note = pr.source if pr else accent_label
+
+    if syl_tuples:
+        chunks, digits, shapes, visemes = [], [], [], []
+        for onset, v_base, st, coda in syl_tuples:
+            chunk, shape, vis = _respell_arpabet_syl(onset, v_base, st, coda, bcp47)
+            chunks.append(chunk)
+            digits.append(st)
+            shapes.append(shape)
+            visemes.append(vis)
+        if override_stress_idx is not None and 1 <= override_stress_idx <= len(digits):
+            digits = [1 if i == override_stress_idx else (2 if d == 1 else d) for i, d in enumerate(digits, 1)]
+            src_note = f"WordKin predicted stress (Syl {override_stress_idx})"
+        elif 1 not in digits and digits:
+            digits[0] = 1
+        return SoundsLikeGuide(
+            word=w, accent_label=accent_label, bcp47=bcp47,
+            syllables=chunks, stress=digits, mouth_shapes=shapes,
+            source=src_note or accent_label, visemes=visemes,
+            word_boundaries=word_bounds,
+        )
 
     # 3. Clean syllable fallback for coined/built words without full phoneme transcription
     syls = list(fallback_syllables) if fallback_syllables else syllables.syllabify_word(low, max(1, pronounce._ortho_syllables(low)))
