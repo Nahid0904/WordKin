@@ -284,6 +284,8 @@ class TestComposeAndHomeAccuracies(unittest.TestCase):
         self.assertEqual(g_in.bcp47, "en-IN")
         self.assertEqual(g_in.syllables, ["heh", "loh"])
         self.assertEqual(len(g_in.mouth_shapes), 2)
+        self.assertEqual(len(g_in.visemes), 2)
+        self.assertIn("alv", g_in.visemes[1])
 
         g_uk = pronounce_guide.build_sounds_like("hello", "British English pronunciation", lex=lex, wikt=wikt)
         self.assertEqual(g_uk.bcp47, "en-GB")

@@ -783,10 +783,11 @@ def meaning_prediction_card(info: dict) -> str:
 
 
 def pronunciation_card_html(guide, uid: str = "wkpg") -> str:
-    """Interactive Sounds-like pronunciation card with Slow toggle, speech playback, and mouth animation."""
+    """Interactive Sounds-like pronunciation card with Slow toggle, speech playback, and fluid 60fps viseme animation."""
     syls = list(guide.syllables or [guide.word])
     stress = list(guide.stress or [1] * len(syls))
     shapes = list(guide.mouth_shapes or ["mid"] * len(syls))
+    visemes = list(getattr(guide, "visemes", None) or [[s] for s in shapes])
     spans = []
     for i, (s, st_val) in enumerate(zip(syls, stress)):
         if i:
@@ -800,6 +801,7 @@ def pronunciation_card_html(guide, uid: str = "wkpg") -> str:
         "syllables": syls,
         "stress": stress,
         "shapes": shapes,
+        "visemes": visemes,
     })
     safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", uid) or "wkpg"
     return f"""<!DOCTYPE html>
@@ -820,14 +822,19 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
 .wk-psounds{{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}}
 .wk-respell{{font-size:clamp(1.6rem,4vw,2.2rem);line-height:1.15;letter-spacing:-0.01em;cursor:pointer;user-select:none;}}
 .wk-dot{{opacity:0.55;margin:0 2px;}}
-.wk-syl{{transition:color 0.14s ease,transform 0.14s ease;display:inline-block;opacity:0.78;font-weight:400;}}
+.wk-syl{{transition:color 0.16s ease,transform 0.16s ease;display:inline-block;opacity:0.78;font-weight:400;border-radius:6px;padding:0 2px;}}
 .wk-syl.wk-pri{{font-weight:800;opacity:1;}}
 .wk-syl.wk-sec{{font-weight:600;opacity:0.92;}}
-.wk-syl.active{{color:#D81610;transform:translateY(-2px);opacity:1;}}
+.wk-syl:hover{{opacity:1;text-decoration:underline dotted rgba(216,22,16,0.5);}}
+.wk-syl.active{{color:#D81610;transform:translateY(-2px) scale(1.04);opacity:1;}}
+.wk-spk-wrap{{position:relative;display:inline-flex;align-items:center;justify-content:center;}}
+.wk-spk-ring{{position:absolute;inset:-4px;border-radius:999px;border:2px solid #D81610;opacity:0;pointer-events:none;}}
+.wk-spk.playing + .wk-spk-ring{{animation:wkSpkRing 0.95s ease-out infinite;}}
+@keyframes wkSpkRing{{0%{{transform:scale(0.92);opacity:0.65}}100%{{transform:scale(1.42);opacity:0}}}}
 .wk-spk{{
   width:38px;height:38px;border-radius:999px;border:1px solid var(--bd,rgba(128,136,156,0.3));
-  background:var(--btn,rgba(128,136,156,0.12));color:inherit;cursor:pointer;
-  display:inline-flex;align-items:center;justify-content:center;transition:transform 0.12s,background 0.15s,border-color 0.15s;
+  background:var(--btn,rgba(128,136,156,0.12));color:inherit;cursor:pointer;position:relative;z-index:1;
+  display:inline-flex;align-items:center;justify-content:center;transition:transform 0.14s,background 0.15s,border-color 0.15s;
 }}
 .wk-spk:hover,.wk-spk.playing{{background:rgba(216,22,16,0.14);border-color:#D81610;color:#D81610;transform:scale(1.06);}}
 .wk-pctrl{{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:2px;}}
@@ -838,11 +845,14 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
 .wk-slow-btn[aria-pressed="true"] .wk-knob{{transform:translateX(16px);}}
 .wk-src{{font-size:0.75rem;color:var(--mut,rgba(128,136,156,0.88));}}
 .wk-mouth-box{{
-  width:146px;height:112px;border-radius:14px;overflow:hidden;flex:0 0 auto;cursor:pointer;
-  background:#E8F1FF;border:1.5px solid #B7D2FF;display:flex;align-items:center;justify-content:center;
-  box-shadow:0 4px 12px rgba(37,99,235,0.12);
+  width:154px;height:118px;border-radius:14px;overflow:hidden;flex:0 0 auto;cursor:pointer;
+  background:linear-gradient(180deg,#EDF3FF 0%,#DFECFF 100%);border:1.5px solid #B7D2FF;
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 4px 12px rgba(37,99,235,0.12);transition:box-shadow 0.2s,border-color 0.2s,transform 0.16s;
 }}
-@media (max-width:460px){{.wk-mouth-box{{width:120px;height:94px}}}}
+.wk-mouth-box:hover{{transform:translateY(-1px);border-color:#7CA8FF;box-shadow:0 6px 16px rgba(37,99,235,0.2);}}
+.wk-mouth-box.speaking{{border-color:#3B82F6;box-shadow:0 0 0 3px rgba(59,130,246,0.18),0 6px 16px rgba(37,99,235,0.2);}}
+@media (max-width:460px){{.wk-mouth-box{{width:124px;height:96px}}}}
 </style></head>
 <body>
 <div class="wk-pcard" id="{safe_id}">
@@ -854,12 +864,15 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
     <div class="wk-pleft">
       <span class="wk-plbl">Sounds like</span>
       <div class="wk-psounds">
-        <div class="wk-respell" id="{safe_id}_txt" title="Click to listen & watch articulation">{syl_html}</div>
-        <button type="button" class="wk-spk" id="{safe_id}_play" aria-label="Listen">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
-          </svg>
-        </button>
+        <div class="wk-respell" id="{safe_id}_txt" title="Click word or any syllable to hear articulation">{syl_html}</div>
+        <span class="wk-spk-wrap">
+          <button type="button" class="wk-spk" id="{safe_id}_play" aria-label="Listen">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+            </svg>
+          </button>
+          <span class="wk-spk-ring"></span>
+        </span>
       </div>
       <div class="wk-pctrl">
         <button type="button" class="wk-slow-btn" id="{safe_id}_slow" aria-pressed="false">
@@ -869,17 +882,28 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
         <span class="wk-src">{esc(guide.source)}</span>
       </div>
     </div>
-    <div class="wk-mouth-box" id="{safe_id}_mbox" title="Click to articulate">
-      <svg viewBox="0 0 160 120" width="100%" height="100%" aria-label="Articulation mouth animation">
-        <path d="M 10 68 Q 80 125 150 68 L 160 120 L 0 120 Z" fill="#DCEBFF"/>
-        <path id="{safe_id}_jaw" d="M 8 64 Q 80 122 152 64" fill="none" stroke="#8FB8FF" stroke-width="2.2"/>
-        <path d="M 62 12 Q 80 28 98 12" fill="none" stroke="#3B7DF0" stroke-width="2.2" stroke-linecap="round"/>
-        <path id="{safe_id}_cav" d="M 42 56 Q 80 56 118 56 Q 80 56 42 56 Z" fill="#1E3A6D"/>
-        <path id="{safe_id}_teeth" d="M 52 56 Q 80 56 108 56 L 104 59 Q 80 60 56 59 Z" fill="#FFFFFF" opacity="0"/>
-        <path id="{safe_id}_lip" d="M 40 56 Q 62 47 80 51 Q 98 47 120 56 Q 98 66 80 66 Q 62 66 40 56 Z"
-              fill="#F5F9FF" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round"/>
-        <path id="{safe_id}_mid" d="M 40 56 Q 80 57 120 56" fill="none" stroke="#1E3A6D" stroke-width="2.4" stroke-linecap="round"/>
-        <path id="{safe_id}_chin" d="M 68 83 Q 80 80 92 83" fill="none" stroke="#B6D1FF" stroke-width="3.2" stroke-linecap="round"/>
+    <div class="wk-mouth-box" id="{safe_id}_mbox" title="Click to listen & animate articulation">
+      <svg viewBox="0 0 160 124" width="100%" height="100%" aria-label="Articulation mouth animation">
+        <defs>
+          <clipPath id="{safe_id}_cavClip">
+            <path id="{safe_id}_cavMask" d="M 42 56 Q 80 56 118 56 Q 80 56 42 56 Z"/>
+          </clipPath>
+        </defs>
+        <path id="{safe_id}_facefill" d="M 10 66 Q 80 124 150 66 L 160 124 L 0 124 Z" fill="#D4E5FF" opacity="0.68"/>
+        <path id="{safe_id}_jaw" d="M 8 64 Q 80 122 152 64" fill="none" stroke="#8FB7FF" stroke-width="2.1" stroke-linecap="round"/>
+        <path d="M 65 13 Q 80 26 95 13" fill="none" stroke="#3B7DF0" stroke-width="2.1" stroke-linecap="round"/>
+        <path d="M 76 34 Q 80 37 84 34" fill="none" stroke="#B4CEFC" stroke-width="1.6" stroke-linecap="round"/>
+        <path id="{safe_id}_cav" d="M 42 56 Q 80 56 118 56 Q 80 56 42 56 Z" fill="#172D5A"/>
+        <g clip-path="url(#{safe_id}_cavClip)">
+          <path id="{safe_id}_tongue" d="M 48 76 Q 80 62 112 76 L 116 92 L 44 92 Z" fill="#6F9DF5"/>
+          <path id="{safe_id}_teeth" d="M 48 53 Q 80 56 112 53 L 110 60 Q 80 62 50 60 Z" fill="#FFFFFF"/>
+        </g>
+        <path id="{safe_id}_ulip" d="M 38 56 C 53 49 69 47 80 51 C 91 47 107 49 122 56 C 107 58 93 57 80 57 C 67 57 53 58 38 56 Z"
+              fill="#F3F8FF" stroke="#2563EB" stroke-width="2" stroke-linejoin="round"/>
+        <path id="{safe_id}_llip" d="M 38 56 C 53 57 67 57 80 57 C 93 57 107 57 122 56 C 108 67 93 69 80 69 C 67 69 52 67 38 56 Z"
+              fill="#EDF4FF" stroke="#2563EB" stroke-width="2" stroke-linejoin="round"/>
+        <path id="{safe_id}_seam" d="M 40 56 Q 80 57.5 120 56" fill="none" stroke="#183263" stroke-width="2.1" stroke-linecap="round"/>
+        <path id="{safe_id}_chin" d="M 67 84 Q 80 81 93 84" fill="none" stroke="#B6D1FF" stroke-width="3" stroke-linecap="round"/>
       </svg>
     </div>
   </div>
@@ -891,18 +915,21 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
   const slowBtn = document.getElementById("{safe_id}_slow");
   const txtEl = document.getElementById("{safe_id}_txt");
   const mbox = document.getElementById("{safe_id}_mbox");
-  const lip = document.getElementById("{safe_id}_lip");
+  const ulip = document.getElementById("{safe_id}_ulip");
+  const llip = document.getElementById("{safe_id}_llip");
   const cav = document.getElementById("{safe_id}_cav");
-  const mid = document.getElementById("{safe_id}_mid");
+  const cavMask = document.getElementById("{safe_id}_cavMask");
+  const seam = document.getElementById("{safe_id}_seam");
   const jaw = document.getElementById("{safe_id}_jaw");
   const chin = document.getElementById("{safe_id}_chin");
   const teeth = document.getElementById("{safe_id}_teeth");
+  const tongue = document.getElementById("{safe_id}_tongue");
+  const facefill = document.getElementById("{safe_id}_facefill");
 
   try {{
     const pBody = window.parent.document.body;
     const cs = window.parent.getComputedStyle(pBody);
-    const fg = cs.color;
-    const bg = cs.backgroundColor;
+    const fg = cs.color, bg = cs.backgroundColor;
     const m = bg.match(/\\d+/g);
     const dark = m && ((+m[0]*0.299 + +m[1]*0.587 + +m[2]*0.114) < 128);
     if (dark) {{
@@ -920,111 +947,158 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
     }}
   }} catch(e) {{}}
 
-  const SHAPES = {{
-    rest:     {{w: 40, open: 0,  jaw: 0}},
-    bilabial: {{w: 38, open: 1,  jaw: 1}},
-    mid:      {{w: 36, open: 9,  jaw: 6}},
-    wide:     {{w: 34, open: 18, jaw: 13}},
-    round:    {{w: 21, open: 13, jaw: 8}},
-    smile:    {{w: 45, open: 7,  jaw: 4}},
+  const VPOSE = {{
+    rest:     {{w: 42, topO: 0.0, botO: 0.0,  jaw: 0.0,  tY: 6.0,  tuck: 0.0}},
+    bilabial: {{w: 40, topO: -0.6, botO: -0.4, jaw: 0.5,  tY: 5.5,  tuck: 0.0}},
+    fv:       {{w: 39, topO: 2.2, botO: 1.5,  jaw: 1.8,  tY: 4.5,  tuck: 3.5}},
+    th:       {{w: 39, topO: 3.0, botO: 3.6,  jaw: 3.2,  tY: -3.2, tuck: 0.0}},
+    alv:      {{w: 38, topO: 2.8, botO: 4.2,  jaw: 3.5,  tY: -4.8, tuck: 0.0}},
+    pal:      {{w: 30, topO: 3.5, botO: 5.8,  jaw: 4.5,  tY: -1.5, tuck: 0.0}},
+    vel:      {{w: 37, topO: 3.0, botO: 5.2,  jaw: 4.0,  tY: 1.0,  tuck: 0.0}},
+    mid:      {{w: 37, topO: 4.2, botO: 8.8,  jaw: 6.2,  tY: 2.2,  tuck: 0.0}},
+    wide:     {{w: 34, topO: 5.8, botO: 16.5, jaw: 12.2, tY: 6.5,  tuck: 0.0}},
+    round:    {{w: 20, topO: 4.8, botO: 11.4, jaw: 7.4,  tY: 3.5,  tuck: 0.0}},
+    smile:    {{w: 46, topO: 4.2, botO: 6.2,  jaw: 3.8,  tY: -1.2, tuck: 0.0}},
   }};
 
-  let cur = Object.assign({{}}, SHAPES.rest);
-  let target = Object.assign({{}}, SHAPES.rest);
   let slow = false;
-  let timers = [];
   let rafId = null;
+  let startTimer = null;
 
-  function renderMouth() {{
-    const w = cur.w, o = cur.open, j = cur.jaw;
+  function drawPose(p) {{
+    const w = p.w, tO = p.topO, bO = p.botO, j = p.jaw, tY = p.tY, tuck = p.tuck;
     const lx = 80 - w, rx = 80 + w;
-    const topY = 54 - o * 0.28;
-    const botY = 58 + o * 0.92;
-    const peak = topY - 7;
-    lip.setAttribute("d",
-      `M ${{lx.toFixed(1)}} 56 Q ${{(80 - w*0.45).toFixed(1)}} ${{peak.toFixed(1)}} 80 ${{(topY - 2).toFixed(1)}} ` +
-      `Q ${{(80 + w*0.45).toFixed(1)}} ${{peak.toFixed(1)}} ${{rx.toFixed(1)}} 56 ` +
-      `Q ${{(80 + w*0.55).toFixed(1)}} ${{(botY + 7).toFixed(1)}} 80 ${{(botY + 8).toFixed(1)}} ` +
-      `Q ${{(80 - w*0.55).toFixed(1)}} ${{(botY + 7).toFixed(1)}} ${{lx.toFixed(1)}} 56 Z`
+    const baseY = 56;
+    const uInnerY = baseY - Math.max(0, tO);
+    const lInnerY = baseY + Math.max(0, bO) - tuck * 0.6;
+    const openGap = Math.max(0, lInnerY - uInnerY);
+
+    // Upper lip (Cupid's bow curve)
+    const uBow = uInnerY - 6.8;
+    const uDip = uInnerY - 4.4;
+    ulip.setAttribute("d",
+      `M ${{lx.toFixed(1)}} ${{baseY}} ` +
+      `C ${{(80 - w*0.58).toFixed(1)}} ${{(uBow - 1).toFixed(1)}} ${{(80 - w*0.24).toFixed(1)}} ${{uBow.toFixed(1)}} 80 ${{uDip.toFixed(1)}} ` +
+      `C ${{(80 + w*0.24).toFixed(1)}} ${{uBow.toFixed(1)}} ${{(80 + w*0.58).toFixed(1)}} ${{(uBow - 1).toFixed(1)}} ${{rx.toFixed(1)}} ${{baseY}} ` +
+      `Q 80 ${{(uInnerY + 1.2).toFixed(1)}} ${{lx.toFixed(1)}} ${{baseY}} Z`
     );
-    if (o > 2.2) {{
-      cav.setAttribute("d",
-        `M ${{(lx + 5).toFixed(1)}} 56 Q 80 ${{(topY + 1).toFixed(1)}} ${{(rx - 5).toFixed(1)}} 56 ` +
-        `Q 80 ${{(botY + 2).toFixed(1)}} ${{(lx + 5).toFixed(1)}} 56 Z`
-      );
-      mid.setAttribute("opacity", "0");
-      teeth.setAttribute("opacity", o > 5 ? "0.9" : "0");
+
+    // Lower lip cushion
+    const lBot = lInnerY + 9.2 - tuck * 0.4;
+    llip.setAttribute("d",
+      `M ${{lx.toFixed(1)}} ${{baseY}} ` +
+      `Q 80 ${{(lInnerY - 0.5).toFixed(1)}} ${{rx.toFixed(1)}} ${{baseY}} ` +
+      `C ${{(80 + w*0.62).toFixed(1)}} ${{(lBot + 1).toFixed(1)}} ${{(80 + w*0.28).toFixed(1)}} ${{lBot.toFixed(1)}} 80 ${{lBot.toFixed(1)}} ` +
+      `C ${{(80 - w*0.28).toFixed(1)}} ${{lBot.toFixed(1)}} ${{(80 - w*0.62).toFixed(1)}} ${{(lBot + 1).toFixed(1)}} ${{lx.toFixed(1)}} ${{baseY}} Z`
+    );
+
+    const cavD = `M ${{(lx + 1.5).toFixed(1)}} ${{baseY}} Q 80 ${{(uInnerY - 0.8).toFixed(1)}} ${{(rx - 1.5).toFixed(1)}} ${{baseY}} ` +
+                 `Q 80 ${{(lInnerY + 1.2).toFixed(1)}} ${{(lx + 1.5).toFixed(1)}} ${{baseY}} Z`;
+    cav.setAttribute("d", cavD);
+    cavMask.setAttribute("d", cavD);
+
+    if (openGap > 1.8) {{
+      cav.setAttribute("opacity", "1");
+      seam.setAttribute("opacity", "0");
+      teeth.setAttribute("opacity", openGap > 3.2 ? "0.95" : "0");
+      const teethY = uInnerY + 4.4;
       teeth.setAttribute("d",
-        `M ${{(lx + 10).toFixed(1)}} 56 Q 80 ${{(topY + 2).toFixed(1)}} ${{(rx - 10).toFixed(1)}} 56 ` +
-        `L ${{(rx - 12).toFixed(1)}} ${{(topY + 5.5).toFixed(1)}} Q 80 ${{(topY + 6.5).toFixed(1)}} ${{(lx + 12).toFixed(1)}} ${{(topY + 5.5).toFixed(1)}} Z`
+        `M ${{(lx + 7).toFixed(1)}} ${{(uInnerY - 1).toFixed(1)}} Q 80 ${{(uInnerY + 0.5).toFixed(1)}} ${{(rx - 7).toFixed(1)}} ${{(uInnerY - 1).toFixed(1)}} ` +
+        `L ${{(rx - 9).toFixed(1)}} ${{teethY.toFixed(1)}} Q 80 ${{(teethY + 1.2).toFixed(1)}} ${{(lx + 9).toFixed(1)}} ${{teethY.toFixed(1)}} Z`
+      );
+      const tTop = lInnerY - 4.5 + tY;
+      tongue.setAttribute("d",
+        `M ${{(lx + 6).toFixed(1)}} ${{(lInnerY + 4).toFixed(1)}} Q 80 ${{tTop.toFixed(1)}} ${{(rx - 6).toFixed(1)}} ${{(lInnerY + 4).toFixed(1)}} ` +
+        `L ${{(rx - 4).toFixed(1)}} ${{(lInnerY + 18).toFixed(1)}} L ${{(lx + 4).toFixed(1)}} ${{(lInnerY + 18).toFixed(1)}} Z`
       );
     }} else {{
-      cav.setAttribute("d", "M 42 56 L 118 56 Z");
-      mid.setAttribute("opacity", "1");
-      mid.setAttribute("d", `M ${{lx.toFixed(1)}} 56 Q 80 57.5 ${{rx.toFixed(1)}} 56`);
+      cav.setAttribute("opacity", "0");
       teeth.setAttribute("opacity", "0");
+      seam.setAttribute("opacity", "1");
+      seam.setAttribute("d", `M ${{(lx + 1).toFixed(1)}} ${{baseY}} Q 80 ${{(baseY + 1.4 - tO).toFixed(1)}} ${{(rx - 1).toFixed(1)}} ${{baseY}}`);
     }}
-    jaw.setAttribute("d", `M 8 64 Q 80 ${{(122 + j).toFixed(1)}} 152 64`);
-    chin.setAttribute("d", `M 68 ${{(83 + j*0.75).toFixed(1)}} Q 80 ${{(80 + j*0.75).toFixed(1)}} 92 ${{(83 + j*0.75).toFixed(1)}}`);
+
+    jaw.setAttribute("d", `M 8 64 Q 80 ${{(121 + j).toFixed(1)}} 152 64`);
+    facefill.setAttribute("d", `M 10 66 Q 80 ${{(123 + j).toFixed(1)}} 150 66 L 160 124 L 0 124 Z`);
+    chin.setAttribute("d", `M 67 ${{(84 + j * 0.78).toFixed(1)}} Q 80 ${{(81 + j * 0.78).toFixed(1)}} 93 ${{(84 + j * 0.78).toFixed(1)}}`);
   }}
 
-  function tick() {{
-    let moving = false;
-    ["w", "open", "jaw"].forEach(k => {{
-      const d = target[k] - cur[k];
-      if (Math.abs(d) > 0.15) {{
-        cur[k] += d * 0.28;
-        moving = true;
-      }} else {{
-        cur[k] = target[k];
-      }}
+  function buildTimeline(singleIdx) {{
+    const mult = slow ? 1.85 : 1.0;
+    const keys = [{{t: 0, pose: VPOSE.rest, syl: -1}}];
+    let curT = 35;
+    const idxs = singleIdx !== null ? [singleIdx] : D.syllables.map((_, i) => i);
+    idxs.forEach((sIdx) => {{
+      const seq = (D.visemes && D.visemes[sIdx] && D.visemes[sIdx].length) ? D.visemes[sIdx] : [D.shapes[sIdx] || "mid"];
+      const isPri = D.stress[sIdx] === 1;
+      const sylDur = (isPri ? 340 : 230) * mult;
+      const step = sylDur / (seq.length + 0.35);
+      seq.forEach((vName, vi) => {{
+        curT += step * (vi === 0 ? 0.65 : 1.0);
+        keys.push({{t: curT, pose: VPOSE[vName] || VPOSE.mid, syl: sIdx}});
+      }});
+      curT += step * 0.35;
     }});
-    renderMouth();
-    if (moving) {{
-      rafId = requestAnimationFrame(tick);
-    }} else {{
-      rafId = null;
-    }}
+    curT += 140 * mult;
+    keys.push({{t: curT, pose: VPOSE.rest, syl: -1}});
+    return {{keys, total: curT}};
   }}
 
-  function setShape(name) {{
-    target = Object.assign({{}}, SHAPES[name] || SHAPES.mid);
-    if (!rafId) rafId = requestAnimationFrame(tick);
-  }}
-
-  function clearAnim() {{
-    timers.forEach(clearTimeout);
-    timers = [];
+  function stopAnim() {{
+    if (rafId) {{ cancelAnimationFrame(rafId); rafId = null; }}
+    if (startTimer) {{ clearTimeout(startTimer); startTimer = null; }}
     txtEl.querySelectorAll(".wk-syl").forEach(el => el.classList.remove("active"));
     playBtn.classList.remove("playing");
-    setShape("rest");
+    mbox.classList.remove("speaking");
+    drawPose(VPOSE.rest);
   }}
 
-  function runSyllableTimeline() {{
-    clearAnim();
+  function playTimeline(singleIdx) {{
+    stopAnim();
+    const tl = buildTimeline(singleIdx);
+    const t0 = performance.now();
     playBtn.classList.add("playing");
-    const mult = slow ? 1.85 : 1.0;
-    let t = 40;
-    D.syllables.forEach((_, idx) => {{
-      const isPri = D.stress[idx] === 1;
-      const dur = (isPri ? 340 : 235) * mult;
-      timers.push(setTimeout(() => {{
-        txtEl.querySelectorAll(".wk-syl").forEach(el => el.classList.remove("active"));
-        const span = txtEl.querySelector(`.wk-syl[data-idx="${{idx}}"]`);
-        if (span) span.classList.add("active");
-        setShape(D.shapes[idx] || "mid");
-      }}, t));
-      t += dur;
-    }});
-    timers.push(setTimeout(clearAnim, t + 120));
+    mbox.classList.add("speaking");
+
+    function frame(now) {{
+      const elapsed = now - t0;
+      if (elapsed >= tl.total) {{
+        stopAnim();
+        return;
+      }}
+      let i = 0;
+      while (i + 1 < tl.keys.length && tl.keys[i + 1].t < elapsed) i++;
+      const k0 = tl.keys[i], k1 = tl.keys[Math.min(i + 1, tl.keys.length - 1)];
+      const span = Math.max(1, k1.t - k0.t);
+      const u = Math.min(1, Math.max(0, (elapsed - k0.t) / span));
+      const e = 0.5 - 0.5 * Math.cos(Math.PI * u);
+      const pose = {{}};
+      ["w", "topO", "botO", "jaw", "tY", "tuck"].forEach(k => {{
+        pose[k] = k0.pose[k] + (k1.pose[k] - k0.pose[k]) * e;
+      }});
+      drawPose(pose);
+      const activeSyl = u < 0.55 ? k0.syl : k1.syl;
+      txtEl.querySelectorAll(".wk-syl").forEach(el => {{
+        el.classList.toggle("active", +el.getAttribute("data-idx") === activeSyl);
+      }});
+      rafId = requestAnimationFrame(frame);
+    }}
+    rafId = requestAnimationFrame(frame);
   }}
 
-  function speak() {{
-    runSyllableTimeline();
+  function speak(singleIdx = null) {{
+    stopAnim();
+    const spokenText = singleIdx !== null ? (D.syllables[singleIdx] || D.word) : D.word;
+    let started = false;
+    function kick() {{
+      if (started) return;
+      started = true;
+      playTimeline(singleIdx);
+    }}
     if ("speechSynthesis" in window) {{
       try {{
         window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(D.word);
+        const u = new SpeechSynthesisUtterance(spokenText);
         u.lang = D.bcp47;
         u.rate = slow ? 0.56 : 0.94;
         const voices = window.speechSynthesis.getVoices() || [];
@@ -1033,19 +1107,31 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
         const langFam = voices.find(v => (v.lang || "").toLowerCase().startsWith(prefix.split("-")[0]));
         if (exact) u.voice = exact;
         else if (langFam) u.voice = langFam;
+        u.onstart = kick;
+        u.onerror = kick;
         window.speechSynthesis.speak(u);
+        startTimer = setTimeout(kick, 240);
+        return;
       }} catch(e) {{}}
     }}
+    kick();
   }}
 
   slowBtn.addEventListener("click", () => {{
     slow = !slow;
     slowBtn.setAttribute("aria-pressed", slow ? "true" : "false");
   }});
-  playBtn.addEventListener("click", speak);
-  txtEl.addEventListener("click", speak);
-  mbox.addEventListener("click", speak);
-  renderMouth();
+  playBtn.addEventListener("click", () => speak(null));
+  mbox.addEventListener("click", () => speak(null));
+  txtEl.addEventListener("click", (ev) => {{
+    const sp = ev.target && ev.target.closest ? ev.target.closest(".wk-syl") : null;
+    if (sp && sp.hasAttribute("data-idx")) {{
+      speak(+sp.getAttribute("data-idx"));
+    }} else {{
+      speak(null);
+    }}
+  }});
+  drawPose(VPOSE.rest);
 }})();
 </script>
 </body></html>"""

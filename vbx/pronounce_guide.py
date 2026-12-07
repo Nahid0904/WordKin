@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from . import pronounce, syllables
@@ -72,6 +72,45 @@ _IPA_CONS: Dict[str, str] = {
 }
 
 
+_CONS_VISEME: Dict[str, str] = {
+    "P": "bilabial", "B": "bilabial", "M": "bilabial",
+    "p": "bilabial", "b": "bilabial", "m": "bilabial",
+    "F": "fv", "V": "fv", "f": "fv", "v": "fv",
+    "TH": "th", "DH": "th", "θ": "th", "ð": "th",
+    "T": "alv", "D": "alv", "N": "alv", "L": "alv", "S": "alv", "Z": "alv",
+    "t": "alv", "d": "alv", "n": "alv", "l": "alv", "s": "alv", "z": "alv", "ɾ": "alv",
+    "SH": "pal", "ZH": "pal", "CH": "pal", "JH": "pal", "R": "pal", "W": "round",
+    "ʃ": "pal", "ʒ": "pal", "tʃ": "pal", "ʧ": "pal", "dʒ": "pal", "ʤ": "pal", "r": "pal", "ɹ": "pal", "w": "round",
+    "K": "vel", "G": "vel", "NG": "vel", "HH": "mid", "Y": "smile",
+    "k": "vel", "g": "vel", "ɡ": "vel", "ŋ": "vel", "h": "mid", "j": "smile",
+}
+
+
+def _orth_visemes(syl: str, vowel_shape: str) -> List[str]:
+    s = re.sub(r"[^a-z]", "", syl.lower())
+    out: List[str] = []
+    if s:
+        c0 = s[0]
+        if c0 in "pbm":
+            out.append("bilabial")
+        elif c0 in "fv":
+            out.append("fv")
+        elif c0 in "tdnlsz":
+            out.append("alv")
+        elif c0 in "w":
+            out.append("round")
+    out.append(vowel_shape)
+    if len(s) >= 2:
+        c1 = s[-1]
+        if c1 in "pbm":
+            out.append("bilabial")
+        elif c1 in "fv":
+            out.append("fv")
+        elif c1 in "tdnlsz":
+            out.append("alv")
+    return out
+
+
 @dataclass
 class SoundsLikeGuide:
     word: str
@@ -79,8 +118,9 @@ class SoundsLikeGuide:
     bcp47: str
     syllables: List[str]        # e.g. ["heh", "loh"]
     stress: List[int]           # 1 = primary, 2 = secondary, 0 = unstressed
-    mouth_shapes: List[str]     # per-syllable shape: wide | round | smile | mid | bilabial
+    mouth_shapes: List[str]     # per-syllable nucleus shape: wide | round | smile | mid | bilabial
     source: str                 # honest provenance of transcription/respelling
+    visemes: List[List[str]] = field(default_factory=list)  # per-syllable ordered articulatory sequence
 
 
 def _strip_stress(ph: str) -> Tuple[str, Optional[int]]:
@@ -123,7 +163,7 @@ def _split_arpabet_syllables(phones: Sequence[str]) -> List[Tuple[List[str], str
     return out
 
 
-def _respell_arpabet_syl(onset: List[str], v_base: str, st: int, coda: List[str], bcp47: str) -> Tuple[str, str]:
+def _respell_arpabet_syl(onset: List[str], v_base: str, st: int, coda: List[str], bcp47: str) -> Tuple[str, str, List[str]]:
     o_str = "".join(_ARPABET_CONS.get(c, c.lower()) for c in onset)
     v_str, shape = _ARPABET_VOWELS.get(v_base, ("uh", "mid"))
 
@@ -145,16 +185,19 @@ def _respell_arpabet_syl(onset: List[str], v_base: str, st: int, coda: List[str]
         elif v_base == "AA" and not coda:
             v_str, shape = "ah", "wide"
 
-    # Special consonant cluster polish for natural English respelling
     c_str = "".join(_ARPABET_CONS.get(c, c.lower()) for c in coda)
-    if v_base == "L" or c_str == "l":
-        pass
     if coda == ["L"] and v_base == "AH" and st == 0 and o_str:
         v_str = "uh"
+    vis: List[str] = []
+    if onset:
+        vis.append(_CONS_VISEME.get(onset[0], "mid"))
+    vis.append(shape)
+    if coda:
+        vis.append(_CONS_VISEME.get(coda[-1], "mid"))
     if onset and onset[0] in ("P", "B", "M") and shape == "mid":
         shape = "bilabial"
     chunk = f"{o_str}{v_str}{c_str}" or "uh"
-    return chunk, shape
+    return chunk, shape, vis
 
 
 def _parse_ipa_to_guide(word: str, ipa: str, accent_label: str, bcp47: str, source: str) -> Optional[SoundsLikeGuide]:
@@ -192,9 +235,10 @@ def _parse_ipa_to_guide(word: str, ipa: str, accent_label: str, bcp47: str, sour
         # Fallback if a single piece holds multiple vowel nuclei (e.g. "hə" vs "loʊ" without dot)
         return None
 
-    chunks, shapes = [], []
+    chunks, shapes, visemes = [], [], []
     for _st, seg in raw_syls:
         out_txt = []
+        vis_seq: List[str] = []
         sh = "mid"
         i = 0
         while i < len(seg):
@@ -203,13 +247,16 @@ def _parse_ipa_to_guide(word: str, ipa: str, accent_label: str, bcp47: str, sour
                 if seg.startswith(diph, i):
                     out_txt.append(rep)
                     sh = dsh
+                    vis_seq.append(dsh)
                     i += len(diph)
                     matched_diph = True
                     break
             if matched_diph:
                 continue
             if seg.startswith("tʃ", i) or seg.startswith("dʒ", i):
-                out_txt.append(_IPA_CONS[seg[i : i + 2]])
+                c2 = seg[i : i + 2]
+                out_txt.append(_IPA_CONS[c2])
+                vis_seq.append(_CONS_VISEME.get(c2, "pal"))
                 i += 2
                 continue
             ch = seg[i]
@@ -217,14 +264,17 @@ def _parse_ipa_to_guide(word: str, ipa: str, accent_label: str, bcp47: str, sour
                 rep, vsh = _IPA_VOWELS[ch]
                 out_txt.append(rep)
                 sh = vsh
+                vis_seq.append(vsh)
             elif ch in _IPA_CONS:
                 out_txt.append(_IPA_CONS[ch])
+                vis_seq.append(_CONS_VISEME.get(ch, "mid"))
             i += 1
         txt = "".join(out_txt) or "uh"
         if seg and seg[0] in ("p", "b", "m") and sh == "mid":
             sh = "bilabial"
         chunks.append(txt)
         shapes.append(sh)
+        visemes.append(vis_seq or [sh])
 
     return SoundsLikeGuide(
         word=word,
@@ -234,6 +284,7 @@ def _parse_ipa_to_guide(word: str, ipa: str, accent_label: str, bcp47: str, sour
         stress=list(digits),
         mouth_shapes=shapes,
         source=source,
+        visemes=visemes,
     )
 
 
@@ -338,12 +389,13 @@ def build_sounds_like(
     if phones:
         syl_tuples = _split_arpabet_syllables(phones)
         if syl_tuples:
-            chunks, digits, shapes = [], [], []
+            chunks, digits, shapes, visemes = [], [], [], []
             for onset, v_base, st, coda in syl_tuples:
-                chunk, shape = _respell_arpabet_syl(onset, v_base, st, coda, bcp47)
+                chunk, shape, vis = _respell_arpabet_syl(onset, v_base, st, coda, bcp47)
                 chunks.append(chunk)
                 digits.append(st)
                 shapes.append(shape)
+                visemes.append(vis)
             if override_stress_idx is not None and 1 <= override_stress_idx <= len(digits):
                 digits = [1 if i == override_stress_idx else (2 if d == 1 else d) for i, d in enumerate(digits, 1)]
                 src_note = f"WordKin predicted stress (Syl {override_stress_idx})"
@@ -352,7 +404,7 @@ def build_sounds_like(
             return SoundsLikeGuide(
                 word=w, accent_label=accent_label, bcp47=bcp47,
                 syllables=chunks, stress=digits, mouth_shapes=shapes,
-                source=src_note or accent_label,
+                source=src_note or accent_label, visemes=visemes,
             )
 
     # 3. Clean syllable fallback for coined/built words without full phoneme transcription
@@ -360,19 +412,21 @@ def build_sounds_like(
     n = max(1, len(syls))
     top = override_stress_idx if (override_stress_idx and 1 <= override_stress_idx <= n) else 1
     digits = [1 if i == top else 0 for i in range(1, n + 1)]
-    shapes = []
+    shapes, visemes = [], []
     for s in syls:
         sl = s.lower()
         if any(v in sl for v in ("o", "u")):
-            shapes.append("round")
+            sh = "round"
         elif any(v in sl for v in ("i", "ee")):
-            shapes.append("smile")
+            sh = "smile"
         elif "a" in sl:
-            shapes.append("wide")
+            sh = "wide"
         else:
-            shapes.append("mid")
+            sh = "mid"
+        shapes.append(sh)
+        visemes.append(_orth_visemes(sl, sh))
     return SoundsLikeGuide(
         word=w, accent_label=accent_label, bcp47=bcp47,
         syllables=syls, stress=digits, mouth_shapes=shapes,
-        source=f"WordKin predicted stress (Syl {top})",
+        source=f"WordKin predicted stress (Syl {top})", visemes=visemes,
     )
