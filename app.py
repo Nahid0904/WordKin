@@ -210,11 +210,11 @@ with st.sidebar:
                                       help="Adds extra definitions, examples, and synonyms.")
         use_g2p = st.checkbox("Predict stress for unlisted words", value=True,
                               help="Estimates pronunciation when a word is outside the dictionaries.")
-    st.markdown("#### Datasets used")
+    st.markdown("#### Datasets used & licenses")
     md(ui.dataset_acks([
-        ("CMU Pronouncing Dictionary", "English phoneme and syllable stress lookups, model fitting, and evaluation."),
-        ("Wiktionary (via Kaikki.org)", "Word definitions, parts of speech, etymology chains, IPA, and relation links."),
-        ("MorphyNet", "Derivational morphology pairs linking bases to derived word families."),
+        ("CMU Pronouncing Dictionary", "English phoneme and syllable stress lookups, corpus model fitting, and cross-validation."),
+        ("Wiktionary (via Kaikki.org · CC BY-SA)", "Definitions, IPA, parts of speech, and etymology chains (community-edited; may be incomplete or disputed)."),
+        ("MorphyNet (CC BY-SA 4.0 · Batsuren et al.)", "Derivational morphology pairs linking bases to derived word families."),
         ("CELEX2 (LDC, optional)", "Curated stress variants and immediate morphological parses when installed locally."),
         ("NLTK WordNet & wordfreq", "Optional extra definitions/synonyms and Zipf word-frequency weights."),
         ("g2p_en (optional)", "Fallback neural pronunciation and stress predictor for unlisted or invented words."),
@@ -413,25 +413,33 @@ def tab_home():
     demo_base, demo_aff = avail[idx]
     demo_combined = _combined_word(demo_base, demo_aff)
 
+    fam_demo = families.build_family(demo_base, lex, wikt, morphy=morphy, celex=celex, known=pron.has, mode="auto")
     rels, _ = discovery.exclude_target(
         demo_base,
-        families.build_family(demo_base, lex, wikt, morphy=morphy, celex=celex, known=pron.has).relatives,
+        fam_demo.relatives,
         demo_aff,
     )
     bases = build_bases(demo_base, rels[:8])
     actual = discovery.find_derivative(demo_base, demo_aff, lex)
     n = (lex.n_syl(actual) if actual else None) or max(1, (pron.n_syl(demo_base) or 1) + discovery.estimate_added_syllables(demo_aff))
+    demo_params, demo_meta = model.load_fitted_params(demo_aff)
     try:
-        pr = model.predict(bases, n, FEATURE, model.Params())
+        pr = model.predict(bases, n, FEATURE, demo_params)
         syl_parts = syllables.syllabify_word(demo_combined, n)
         top_chunk = syl_parts[pr.top - 1] if 1 <= pr.top <= len(syl_parts) else f"Syl {pr.top}"
         md(ui.word_equation(demo_base, demo_aff, demo_combined, syl_parts, pr.top))
         md(ui.verdict(f"{demo_combined}: Stress lands on Syllable {pr.top} \"{top_chunk.upper()}\" ({pr.probs[pr.top]:.0%} confidence)",
                       reason_text(pr, pr.top)))
+        if demo_meta.get("n_cases") and demo_meta.get("cv_accuracy") is not None:
+            st.caption(
+                f"Corpus-fitted weights ({demo_meta.get('scope')}; n={demo_meta['n_cases']:,} cases, "
+                f"{demo_meta.get('n_families', '?')} families, held-out CV {demo_meta['cv_accuracy']:.0%}). "
+                f"Family source: {fam_demo.method}."
+            )
         c1, c2 = st.columns([3, 2], gap="large")
         with c1:
             voters = [{"word": b.word, "kind": b.kind, "value": b.value,
-                       "weight": 1.0 if b.kind == "local" else 0.6} for b in bases]
+                       "weight": demo_params.w_local if b.kind == "local" else demo_params.w_remote} for b in bases]
             md(ui.voting_graph_svg(f"{demo_base} + {demo_aff}", pr.top, voters,
                                    target_word=demo_combined, stress_syl_text=top_chunk))
             md(ui.legend())
@@ -495,7 +503,7 @@ def tab_lookup():
         return
 
     md(ui.headline(word))
-    fam = families.build_family(word, lex, wikt, limit=12, mode="both", known=pron.has, morphy=morphy, celex=celex)
+    fam = families.build_family(word, lex, wikt, limit=12, mode="auto", known=pron.has, morphy=morphy, celex=celex)
     rel = [r for e in entries for r in (e["derived"] + e["related"]) if isinstance(r, str)]
     if morphy:
         rel += morphy.relatives(word, limit=12)
@@ -563,6 +571,7 @@ def tab_lookup():
                               [{"word": c["word"], "lang": c["lang"]} for c in info["chain"]]))
         if info["text"]:
             st.write(info["text"])
+        st.caption("Source: Wiktionary (CC BY-SA). Community-edited etymologies may be incomplete or disputed.")
     if not etym_shown and bg_res and bg_res.get("origin"):
         st.markdown("#### Where It Comes From")
         st.write(bg_res["origin"])
@@ -633,7 +642,7 @@ def tab_family():
     new_label = f"{base} + {affix}"
 
     vstore = verified.load()
-    fam = families.build_family(base, lex, wikt, mode="both", known=pron.has, morphy=morphy, celex=celex, verified_store=vstore)
+    fam = families.build_family(base, lex, wikt, mode="auto", known=pron.has, morphy=morphy, celex=celex, verified_store=vstore)
     fam.relatives, dropped = discovery.exclude_target(base, fam.relatives, affix)
     rejected = [r for (_b, r), rec in vstore.items() if _b == base and rec.get("status") == "rejected"]
 
@@ -654,14 +663,16 @@ def tab_family():
     else:
         n_default, how = (len(bp.digits) + est.added), est.how
 
+    fitted_p, fitted_meta = model.load_fitted_params(affix)
     with st.expander("Customize voters & syllable count", expanded=False):
         cc1, cc2 = st.columns([3, 1])
         method = st.radio(
             "Find relatives using",
-            ["All dictionary + spelling", "All dictionary only", "Wiktionary only", "MorphyNet only", "CELEX2 only", "Spelling only"],
+            ["Dictionary when available (auto)", "All dictionary + spelling", "All dictionary only", "Wiktionary only", "MorphyNet only", "CELEX2 only", "Spelling only"],
             horizontal=True,
         )
         mode = {
+            "Dictionary when available (auto)": "auto",
             "All dictionary + spelling": "both",
             "All dictionary only": "all_dictionary",
             "Wiktionary only": "wiktionary",
@@ -669,7 +680,7 @@ def tab_family():
             "CELEX2 only": "celex",
             "Spelling only": "spelling",
         }[method]
-        if mode != "both":
+        if mode != "auto":
             fam = families.build_family(base, lex, wikt, mode=mode, known=pron.has,
                                         morphy=morphy, celex=celex, verified_store=vstore)
             fam.relatives, _ = discovery.exclude_target(base, fam.relatives, affix)
@@ -678,16 +689,21 @@ def tab_family():
         n_new = cc2.number_input("Syllables in new word", min_value=1, max_value=20,
                                  value=min(20, max(1, n_default)), help=how,
                                  key=f"fam_nsyl_{base}_{affix}_{n_default}")
-        st.caption(how)
+        st.caption(f"{how} Family evidence: {fam.method}.")
         s1, s2, s3, s4 = st.columns(4)
+        s5, s6 = st.columns([1, 1])
         params = model.Params(
-            w_local=s1.slider("Starting word weight", 0.0, 3.0, 1.0, 0.05),
-            w_remote=s2.slider("Relative weight", 0.0, 3.0, 0.6, 0.05),
-            w_mark=s3.slider("Rhythm preference", 0.0, 3.0, 1.0, 0.05),
-            lapse=int(s4.number_input("Max unstressed gap", min_value=1, max_value=6, value=3)),
+            w_local=s1.slider("Starting word weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_local, 2))), 0.05, key=f"wl_{affix}"),
+            w_remote=s2.slider("Relative weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_remote, 2))), 0.05, key=f"wr_{affix}"),
+            w_mark=s3.slider("Right-edge lapse weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_mark, 2))), 0.05, key=f"wm_{affix}"),
+            lapse=int(s4.number_input("Max unstressed gap", min_value=1, max_value=6, value=int(fitted_p.lapse), key=f"lap_{affix}")),
+            w_nonfinal=s5.slider("Nonfinality weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_nonfinal, 2))), 0.05, key=f"wnf_{affix}"),
+            w_left_lapse=s6.slider("Pre-tonic lapse weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_left_lapse, 2))), 0.05, key=f"wll_{affix}"),
         )
+        if fitted_meta.get("n_cases") and fitted_meta.get("cv_accuracy") is not None:
+            st.caption(f"Default weights calibrated on corpus ({fitted_meta.get('scope')}; n={fitted_meta['n_cases']:,}, held-out CV {fitted_meta['cv_accuracy']:.0%}).")
         if use_freq:
-            params.w_freq = st.slider("Common-word boost", 0.0, 3.0, 0.5, 0.05)
+            params.w_freq = st.slider("Common-word boost", 0.0, 3.0, float(min(3.0, round(fitted_p.w_freq or 0.5, 2))), 0.05, key=f"wf_{affix}")
 
     bases = build_bases(base, chosen)
     try:
@@ -803,17 +819,22 @@ def tab_compare():
     max_cases = int(c2.number_input("Sample size limit", min_value=20, max_value=2000, value=300))
     eval_mode = st.radio(
         "Evaluation mode",
-        ["Exploratory (all candidates, rejected excluded)", "Verified research (accepted relations only)"],
+        [
+            "Exploratory (all candidates, rejected excluded)",
+            "High-concordance dictionary links (dictionary base + relative)",
+            "Verified research (accepted relations only)",
+        ],
         horizontal=True,
         key="cmp_mode",
     )
     verified_only = eval_mode.startswith("Verified")
+    concordance_only = eval_mode.startswith("High-concordance")
     vstore = verified.load()
     st.caption("Examples: -able, -ive, -ion, -ity, -al, -ment, -ize, -ous")
     if affix is None:
         md(ui.note("warn", "Check the ending", "Use letters only, for example able."))
         return
-    cmp_key = (affix, lex.source, drop_amb, use_freq, max_cases, use_wikt_scan, verified_only, len(vstore))
+    cmp_key = (affix, lex.source, drop_amb, use_freq, max_cases, use_wikt_scan, verified_only, concordance_only, len(vstore))
     run_cmp = st.button("Run comparison", type="primary", key="runcmp")
     cmp_store = st.session_state.setdefault("cmp_results", {})
     if run_cmp or cmp_key not in cmp_store:
@@ -838,6 +859,7 @@ def tab_compare():
             rows, drop_ambiguous=drop_amb,
             zipf_fn=freq.zipf if use_freq else None,
             verified_store=vstore,
+            concordance_only=concordance_only,
         )
         total = len(cases)
         if total > max_cases:
@@ -861,7 +883,7 @@ def tab_compare():
             "summary": discovery.summarize(rows, drop_amb), "total_cases": total,
             "used_cases": len(cases), "results": res, "influence": influence,
             "cases": cases, "fitted": fitted, "oof": res.get("oof_by_case", {}) if res else {},
-            "verified_only": verified_only,
+            "verified_only": verified_only, "concordance_only": concordance_only,
         }
     out = cmp_store[cmp_key]
     sm = out["summary"]
@@ -878,10 +900,11 @@ def tab_compare():
     rows, paired = res["rows"], res["paired"]
     df = pd.DataFrame(rows)
     ok = df.iloc[:3].dropna(subset=["cv_loglik"])
+    mode_tag = "verified" if out.get("verified_only") else ("dictionary-concordance" if out.get("concordance_only") else "exploratory")
     if len(ok):
         best = ok.sort_values("cv_loglik", ascending=False).iloc[0]
         base_row = df.iloc[-1]
-        md(ui.verdict(f"Top performer ({'verified' if out.get('verified_only') else 'exploratory'}): {best['model']}",
+        md(ui.verdict(f"Top performer ({mode_tag}): {best['model']}",
                       f"{best['cv_accuracy']:.0%} accuracy on held-out family groups "
                       f"(vs {base_row['cv_accuracy']:.0%} for copying the starting word)."))
 
@@ -921,11 +944,15 @@ def tab_compare():
         show_chart(ch2)
 
     with st.expander("Detailed numbers & head-to-head table"):
-        show = df.rename(columns={"model": "Theory", "n": "Cases", "cv_accuracy": "Accuracy",
-                                  "cv_ci_low": "Low (95%)", "cv_ci_high": "High (95%)",
-                                  "cv_loglik": "Log-likelihood", "fit_accuracy": "Fit accuracy"})
-        cols = [c for c in ["Theory", "Cases", "Accuracy", "Low (95%)", "High (95%)", "Log-likelihood"] if c in show]
+        show = df.rename(columns={
+            "model": "Theory", "n": "Cases", "cv_accuracy": "CV accuracy",
+            "cv_ci_low": "Low (95%)", "cv_ci_high": "High (95%)",
+            "cv_loglik": "Log-likelihood", "fit_accuracy": "In-sample fit (descriptive)",
+            "w_nonfinal": "w_nonfinal", "w_left_lapse": "w_left_lapse",
+        })
+        cols = [c for c in ["Theory", "Cases", "CV accuracy", "Low (95%)", "High (95%)", "Log-likelihood", "In-sample fit (descriptive)", "w_nonfinal", "w_left_lapse"] if c in show]
         st.dataframe(show[cols].round(3), hide_index=True)
+        st.caption("Full-data in-sample fit is descriptive only; read model generalization from held-out CV accuracy and paired comparisons. Even dictionary-concordance sets are automated until reviewed by a linguist.")
         if paired:
             pdf = pd.DataFrame(paired).rename(columns={"a": "Theory A", "b": "Theory B", "mean": "A - B",
                                                        "low": "Low (95%)", "high": "High (95%)", "clear": "Clear gap?"})
@@ -1120,7 +1147,7 @@ def tab_audio():
         label, ref_digits, n_syl, top_pred, pred_source = _reference_word_for_speech(active_word)
         probs = None
         pred_source = f"Dictionary / baseline reference ({pred_source})"
-        relatives = families.build_family(active_word, lex, wikt, limit=8, mode="both",
+        relatives = families.build_family(active_word, lex, wikt, limit=8, mode="auto",
                                           known=pron.has, morphy=morphy, celex=celex).relatives
     else:
         label, probs, ref_digits, n_syl, top_pred, pred_source = "", None, None, 0, None, ""

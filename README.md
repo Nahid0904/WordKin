@@ -89,20 +89,16 @@ Change the design tokens at the top of `ui.py` to restyle everything.
 - **Pronunciation sources.** Every pronunciation says where it came from. The experiments use the main
   dictionary only, so results never mix sources.
 
-None of this makes the model a validated phonological analysis. The weights and the markedness rule are
-still placeholders for the group's own constraints; relatives are only as good as their evidence; and there
-is no independent, hand-annotated test set yet. Treat outputs as exploratory until a linguist has verified
-the families and the constraints.
+None of this replaces a linguist's hand-annotated gold standard: fitted constraint weights come from automated dictionary scanning and cross-validation rather than manual phonological annotation, and relatives are only as good as their dictionary evidence. Treat unreviewed outputs as exploratory until verified via `data/verified_relations.csv`.
 
-## What is and is not trustworthy
+## What the model implements (and remaining research boundaries)
 
-- The voting model is a **simplified illustration**. Weights and the markedness rule are placeholders.
-  Replace them with the group's constraints and fitted values.
-- Relatives are guessed from spelling unless Wiktionary lists them. Every case needs a linguist's review.
-- Model comparison reports held-out family-grouped cross-validation scores alongside training-set
-  fits; full-data fit accuracy is descriptive only.
-- Wiktionary etymologies can be incomplete or disputed. Wiktionary text is CC BY-SA: credit it.
-- MorphyNet derivational data is CC BY-SA 4.0 (Batsuren et al.).
+- **Multi-constraint metrical phonology (`vbx/model.py`).** Combines weighted analogical voting from the local base and morphological relatives (`w_local`, `w_remote`, optional `w_freq`) with English metrical markedness constraints: final-syllable `Nonfinality` (`w_nonfinal`), graded right-edge stress-lapse beyond `lapse` syllables (`w_mark`), and pre-tonic left-edge lapse (`w_left_lapse`).
+- **Corpus-fitted constraint weights (`scripts/fit_corpus_params.py`).** Calibrates per-affix and pooled weights empirically via family-grouped cross-validation on the local CMU + Wiktionary + MorphyNet dataset (`data/fitted_params.json`), rather than hardcoded placeholder defaults.
+- **Dictionary-first relatives (`mode="auto"`).** Word Explorer, Build a Word, Home, and Speak & Check prioritize dictionary-attested relatives (Wiktionary, MorphyNet, and optional CELEX2) and fall back to orthographic analogy only when no dictionary relatives exist (clearly labeled).
+- **High-concordance evaluation mode (`concordance_only`).** Compare Models includes Exploratory, High-concordance dictionary links (dictionary-backed base and at least one dictionary-backed relative), and Researcher-Verified (`data/verified_relations.csv`) modes, reporting held-out family-grouped cross-validation alongside explicitly labeled descriptive in-sample fits.
+- **Data provenance & licenses.** Wiktionary text (via Kaikki.org) is licensed CC BY-SA (community-edited etymologies may be incomplete or disputed). MorphyNet derivational data is CC BY-SA 4.0 (Batsuren et al.). CELEX2 support requires your own LDC license.
+- **Gold-standard boundary.** Automated dictionary concordance reduces spelling noise but is not an independent, hand-annotated linguist benchmark. Keep researcher review active via `data/verified_relations.csv` for publication claims.
 
 ## Adding a new pattern, property or constraint
 

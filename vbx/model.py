@@ -1,22 +1,23 @@
-"""A simplified, extensible Voting Bases model (illustration, not the published fit).
+"""Extensible MaxEnt / Lexical Conservatism pronunciation model.
 
-Each related form (a "base") votes for the value of the tracked feature it has
-(for example, primary stress on syllable 2). Local bases get weight w_local, remote
-bases w_remote, optionally scaled by word frequency (w_freq). A markedness rule
-subtracts from candidates the language dislikes. Scores go through a softmax.
+Related forms ("bases") vote for the value of the tracked phonological feature
+(for example, primary stress syllable). Faithfulness weights (w_local, w_remote,
+and optional Zipf frequency scaling w_freq) compete against phonological markedness
+constraints (graded right-edge lapse, Nonfinality, and pre-tonic left-edge lapse).
+Scores pass through a softmax distribution over all candidate syllables.
 
-Flexibility hooks:
-  * new properties:  phonology.FEATURES[name] = fn
-  * new markedness:  register_markedness(name, fn)   fn(candidate, n_new, params) -> violations
-  * frequency:       Base.zipf (log-frequency) and Params.w_freq
-Weights and the default markedness rule are placeholders. Replace them with the
-group's own constraints and fitted values before drawing research conclusions.
+Fitted constraint weights calibrated on the local CMU + Wiktionary + MorphyNet
+corpus are stored in data/fitted_params.json and loaded via load_fitted_params().
 """
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
+
+from . import config
 
 
 @dataclass(frozen=True)
@@ -32,11 +33,13 @@ class Params:
     w_local: float = 1.0
     w_remote: float = 0.6
     w_mark: float = 1.0
-    lapse: int = 3       # stress followed by this many unstressed syllables = violation
-    w_freq: float = 0.0  # 0 = ignore frequency; >0 = frequent relatives vote louder
+    lapse: int = 3         # unstressed span threshold for lapse constraints
+    w_freq: float = 0.0    # 0 = ignore frequency; >0 = frequent relatives vote louder
+    w_nonfinal: float = 0.0    # Nonfinality penalty (avoid final stress in multisyllables)
+    w_left_lapse: float = 0.0  # Pre-tonic lapse penalty (avoid stressing late syllables)
 
     def validate(self) -> None:
-        for name in ("w_local", "w_remote", "w_mark", "w_freq"):
+        for name in ("w_local", "w_remote", "w_mark", "w_freq", "w_nonfinal", "w_left_lapse"):
             v = getattr(self, name)
             if not isinstance(v, (int, float)) or math.isnan(v) or v < 0:
                 raise ValueError(f"{name} must be a number >= 0 (got {v!r})")
@@ -44,10 +47,22 @@ class Params:
             raise ValueError("lapse must be at least 1")
 
 
+def _right_lapse_violations(cand: int, n_new: int, lapse: int) -> float:
+    return float(max(0, (n_new - cand) - (lapse - 1)))
+
+
+def _left_lapse_violations(cand: int, n_new: int, lapse: int) -> float:
+    return float(max(0, (cand - 1) - (lapse - 1)))
+
+
+def _nonfinal_violation(cand: int, n_new: int) -> float:
+    return 1.0 if (n_new >= 2 and cand == n_new) else 0.0
+
+
 Markedness = Callable[[int, int, Params], float]
 MARKEDNESS: Dict[str, Markedness] = {
-    "stress_from_left": lambda cand, n_new, p: 1.0 if (n_new - cand) >= p.lapse else 0.0,
-    "stress_from_right": lambda cand, n_new, p: 1.0 if (cand - 1) >= p.lapse else 0.0,
+    "stress_from_left": lambda cand, n_new, p: _right_lapse_violations(cand, n_new, p.lapse),
+    "stress_from_right": lambda cand, n_new, p: _left_lapse_violations(n_new - cand + 1, n_new, p.lapse),
 }
 
 
@@ -58,6 +73,29 @@ def register_markedness(feature: str, fn: Markedness) -> None:
 def markedness(feature: str, cand: int, n_new: int, params: Params) -> float:
     fn = MARKEDNESS.get(feature)
     return float(fn(cand, n_new, params)) if fn else 0.0
+
+
+def markedness_breakdown(feature: str, cand: int, n_new: int, params: Params) -> Dict[str, float]:
+    """Total markedness penalty and per-constraint contributions."""
+    right_v = markedness(feature, cand, n_new, params)
+    right_pen = params.w_mark * right_v
+    if feature == "stress_from_left":
+        nonfin_v = _nonfinal_violation(cand, n_new)
+        left_v = _left_lapse_violations(cand, n_new, params.lapse)
+    elif feature == "stress_from_right":
+        nonfin_v = 1.0 if (n_new >= 2 and cand == 1) else 0.0
+        left_v = _right_lapse_violations(n_new - cand + 1, n_new, params.lapse)
+    else:
+        nonfin_v = 0.0
+        left_v = 0.0
+    nonfin_pen = params.w_nonfinal * nonfin_v
+    left_pen = params.w_left_lapse * left_v
+    return {
+        "total": right_pen + nonfin_pen + left_pen,
+        "right_lapse": -right_pen,
+        "nonfinality": -nonfin_pen,
+        "left_lapse": -left_pen,
+    }
 
 
 def vote_weight(b: Base, params: Params) -> float:
@@ -127,8 +165,56 @@ def predict(bases: Sequence[Base], n_new: int, feature: str, params: Params) -> 
         for b in usable:
             if b.value == c:
                 votes[b.word] = votes.get(b.word, 0.0) + vote_weight(b, params)
-        pen = params.w_mark * markedness(feature, c, n_new, params)
+        mb = markedness_breakdown(feature, c, n_new, params)
+        pen = mb["total"]
         scores[c] = sum(votes.values()) - pen
-        breakdown[c] = {"votes": votes, "markedness": -pen}
+        breakdown[c] = {
+            "votes": votes,
+            "markedness": -pen,
+            "constraints": {k: v for k, v in mb.items() if k != "total"},
+        }
     ignored = [b.word for b in usable if b.value not in cands]
     return Prediction(softmax(scores), scores, breakdown, ignored)
+
+
+FITTED_PARAMS_PATH = config.DATA_DIR / "fitted_params.json"
+
+
+def load_fitted_params(affix: Optional[str] = None,
+                       path: Optional[Path] = None) -> Tuple[Params, Dict[str, object]]:
+    """Load corpus-fitted constraint weights from fitted_params.json when present."""
+    p = path or FITTED_PARAMS_PATH
+    if not p.exists():
+        return Params(), {"source": "default", "affix": None}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return Params(), {"source": "default", "affix": None}
+    rec = None
+    used_scope = "global"
+    if affix and isinstance(data.get("by_affix"), dict) and affix in data["by_affix"]:
+        rec = data["by_affix"][affix]
+        used_scope = f"-{affix}"
+    elif isinstance(data.get("global"), dict):
+        rec = data["global"]
+    if not isinstance(rec, dict):
+        return Params(), {"source": "default", "affix": None}
+    params = Params(
+        w_local=float(rec.get("w_local", 1.0)),
+        w_remote=float(rec.get("w_remote", 0.6)),
+        w_mark=float(rec.get("w_mark", 1.0)),
+        lapse=int(rec.get("lapse", 3)),
+        w_freq=float(rec.get("w_freq", 0.0)),
+        w_nonfinal=float(rec.get("w_nonfinal", 0.0)),
+        w_left_lapse=float(rec.get("w_left_lapse", 0.0)),
+    )
+    meta = {
+        "source": "corpus_fit",
+        "scope": used_scope,
+        "n_cases": rec.get("n"),
+        "n_families": rec.get("n_families"),
+        "cv_accuracy": rec.get("cv_accuracy"),
+        "fit_accuracy": rec.get("fit_accuracy"),
+        "dataset": data.get("dataset", "CMU + Wiktionary + MorphyNet"),
+    }
+    return params, meta

@@ -22,7 +22,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from .discovery import Row
 from .families import stem_root
-from .model import Base, Params, predict
+from .model import Base, Params, markedness_breakdown, predict, prepare
 
 FLOOR = 1e-3   # probability floor when the model gave the observed value almost no chance
 MODELS = {
@@ -30,9 +30,9 @@ MODELS = {
     "local_only": "Local base only",
     "markedness": "Markedness only",
 }
-FREE = {"voting": ["w_local", "w_remote", "w_mark"],
-        "local_only": ["w_local", "w_mark"],
-        "markedness": ["w_mark"]}
+FREE = {"voting": ["w_local", "w_remote", "w_mark", "w_nonfinal", "w_left_lapse"],
+        "local_only": ["w_local", "w_mark", "w_nonfinal", "w_left_lapse"],
+        "markedness": ["w_mark", "w_nonfinal", "w_left_lapse"]}
 
 
 @dataclass
@@ -96,6 +96,7 @@ def rows_to_cases(
     drop_ambiguous: bool = True,
     zipf_fn: Optional[Callable[[str], Optional[float]]] = None,
     verified_store: Optional[dict] = None,
+    concordance_only: bool = False,
 ) -> List[Case]:
     groups = _build_family_groups(rows, verified_store=verified_store)
     cases = []
@@ -105,6 +106,13 @@ def rows_to_cases(
             continue
         if drop_ambiguous and r.ambiguous:
             continue
+        if concordance_only:
+            # Require dictionary-attested base AND at least one dictionary-attested remote relative
+            if r.base_evidence == "spelling":
+                continue
+            has_dict_remote = any(r.remote_src.get(w, "spelling") != "spelling" for w, _v in r.remote)
+            if not has_dict_remote:
+                continue
         bases = [Base(r.base, r.base_value, "local", z(r.base))] + \
                 [Base(w, v, "remote", z(w)) for w, v in r.remote]
         cases.append(Case(r.derivative, r.derived_value, bases, r.n_new, groups.get(r.derivative, stem_root(r.base))))
@@ -145,6 +153,39 @@ def params_from_rows(rows: Sequence[Dict[str, object]], base: Optional[Params] =
     return out
 
 
+def _compile_fast_eval(cases: Sequence[Case], feature: str, base: Params):
+    """Precompute linear per-candidate counts and unit markedness violations for fast exact log-likelihood."""
+    unit = Params(w_mark=1.0, w_nonfinal=1.0, w_left_lapse=1.0, lapse=base.lapse)
+    compiled = []
+    missing = 0
+    for c in cases:
+        usable, cands = prepare(c.bases, c.n_new, feature, unit)
+        if c.actual not in cands:
+            missing += 1
+            continue
+        actual_idx = cands.index(c.actual)
+        local_cnt = [0.0] * len(cands)
+        remote_cnt = [0.0] * len(cands)
+        rv_vec = [0.0] * len(cands)
+        nf_vec = [0.0] * len(cands)
+        ll_vec = [0.0] * len(cands)
+        idx_map = {cand: i for i, cand in enumerate(cands)}
+        for b in usable:
+            i = idx_map.get(b.value)
+            if i is not None:
+                if b.kind == "local":
+                    local_cnt[i] += 1.0
+                else:
+                    remote_cnt[i] += 1.0
+        for i, cand in enumerate(cands):
+            mb = markedness_breakdown(feature, cand, c.n_new, unit)
+            rv_vec[i] = -mb["right_lapse"]
+            nf_vec[i] = -mb["nonfinality"]
+            ll_vec[i] = -mb["left_lapse"]
+        compiled.append((actual_idx, local_cnt, remote_cnt, rv_vec, nf_vec, ll_vec))
+    return compiled, missing
+
+
 def fit(cases: Sequence[Case], feature: str, model: str, base: Optional[Params] = None,
         l2: float = 1e-4, free_extra: Sequence[str] = ()) -> Dict[str, object]:
     """Pattern search on mean negative log-likelihood with sample-size-invariant L2 penalty."""
@@ -154,14 +195,48 @@ def fit(cases: Sequence[Case], feature: str, model: str, base: Optional[Params] 
         return {**{k: getattr(make_params(model, {}, base), k) for k in names}, "loglik": float("nan")}
 
     n_cases = max(1, len(cases))
+    use_fast = ("w_freq" not in names and base.w_freq == 0.0)
+    if use_fast:
+        compiled, missing = _compile_fast_eval(cases, feature, base)
+        miss_ll = missing * math.log(FLOOR)
+        base_wl = base.w_local
+        base_wr = base.w_remote
+        base_wm = base.w_mark
+        base_wnf = base.w_nonfinal
+        base_wll = base.w_left_lapse
 
-    def obj(vec):
-        ev = evaluate(cases, feature, make_params(model, vec, base))
-        return (-ev["loglik"] / n_cases) + l2 * sum(v * v for v in vec.values())
+        def obj(vec):
+            if model == "local_only":
+                wl, wr = vec.get("w_local", base_wl), 0.0
+            elif model == "markedness":
+                wl, wr = 0.0, 0.0
+            else:
+                wl, wr = vec.get("w_local", base_wl), vec.get("w_remote", base_wr)
+            wm = vec.get("w_mark", base_wm)
+            wnf = vec.get("w_nonfinal", base_wnf)
+            wll = vec.get("w_left_lapse", base_wll)
+            tot_ll = miss_ll
+            for actual_idx, l_c, r_c, rv, nf, llv in compiled:
+                k = len(l_c)
+                scores = [
+                    wl * l_c[i] + wr * r_c[i] - wm * rv[i] - wnf * nf[i] - wll * llv[i]
+                    for i in range(k)
+                ]
+                m = max(scores)
+                exps = [math.exp(s - m) for s in scores]
+                p_act = exps[actual_idx] / sum(exps)
+                tot_ll += math.log(p_act if p_act > FLOOR else FLOOR)
+            return (-tot_ll / n_cases) + l2 * sum(v * v for v in vec.values())
+    else:
+        def obj(vec):
+            ev = evaluate(cases, feature, make_params(model, vec, base))
+            return (-ev["loglik"] / n_cases) + l2 * sum(v * v for v in vec.values())
 
-    starts = [{"w_local": 1.0, "w_remote": 0.6, "w_mark": 1.0, "w_freq": 0.0},
-              {"w_local": 1.0, "w_remote": 0.0, "w_mark": 0.0, "w_freq": 0.0},
-              {"w_local": 2.0, "w_remote": 1.0, "w_mark": 2.0, "w_freq": 0.5}]
+    starts = [
+        {"w_local": 1.0, "w_remote": 0.6, "w_mark": 1.0, "w_nonfinal": 1.0, "w_left_lapse": 0.5, "w_freq": 0.0},
+        {"w_local": 1.0, "w_remote": 0.0, "w_mark": 0.0, "w_nonfinal": 0.5, "w_left_lapse": 0.0, "w_freq": 0.0},
+        {"w_local": 2.0, "w_remote": 1.0, "w_mark": 2.0, "w_nonfinal": 2.0, "w_left_lapse": 1.0, "w_freq": 0.5},
+    ]
     best_vec, best_val = None, math.inf
     for st in starts:
         vec = {k: st[k] for k in names}
@@ -309,6 +384,7 @@ def compare_all(
                      "cv_accuracy": cv["cv_accuracy"], "cv_ci_low": cv["ci"][0], "cv_ci_high": cv["ci"][1],
                      "cv_loglik": cv["cv_loglik"], "w_local": full.get("w_local"),
                      "w_remote": full.get("w_remote"), "w_mark": full.get("w_mark"),
+                     "w_nonfinal": full.get("w_nonfinal"), "w_left_lapse": full.get("w_left_lapse"),
                      "w_freq": full.get("w_freq")})
     if progress:
         progress(1.0, "Finalizing comparison...")

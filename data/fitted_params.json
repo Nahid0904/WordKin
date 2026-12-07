@@ -1,0 +1,157 @@
+{
+  "generated_utc": "2026-12-07T08:54:04Z",
+  "dataset": "CMU+Wiktionary+MorphyNet",
+  "global": {
+    "n": 1977,
+    "n_families": 1102,
+    "w_local": 0.9844,
+    "w_remote": 0.0078,
+    "w_mark": 1.6074,
+    "w_nonfinal": 3.6172,
+    "w_left_lapse": 0.1992,
+    "w_freq": 0.0,
+    "lapse": 3,
+    "cv_accuracy": 0.6206,
+    "fit_accuracy": 0.6206,
+    "all_models": [
+      {
+        "model": "Voting Bases (all relatives vote)",
+        "n": 1977,
+        "cv_accuracy": 0.6206,
+        "fit_accuracy": 0.6206
+      },
+      {
+        "model": "Local base only",
+        "n": 1977,
+        "cv_accuracy": 0.6131,
+        "fit_accuracy": 0.6131
+      },
+      {
+        "model": "Markedness only",
+        "n": 1977,
+        "cv_accuracy": 0.5038,
+        "fit_accuracy": 0.5038
+      },
+      {
+        "model": "Baseline: copy the base",
+        "n": 1977,
+        "cv_accuracy": 0.474,
+        "fit_accuracy": 0.474
+      }
+    ]
+  },
+  "by_affix": {
+    "able": {
+      "n": 238,
+      "n_families": 175,
+      "filter": "dictionary_base_and_remote",
+      "w_local": 2.4785,
+      "w_remote": 0.0078,
+      "w_mark": 1.4453,
+      "w_nonfinal": 3.4961,
+      "w_left_lapse": 2.1172,
+      "w_freq": 0.0,
+      "lapse": 3,
+      "cv_accuracy": 0.7479,
+      "fit_accuracy": 0.7479
+    },
+    "ive": {
+      "n": 166,
+      "n_families": 137,
+      "filter": "dictionary_base_and_remote",
+      "w_local": 1.3047,
+      "w_remote": 0.0,
+      "w_mark": 0.9707,
+      "w_nonfinal": 1.6895,
+      "w_left_lapse": 0.9316,
+      "w_freq": 0.0,
+      "lapse": 3,
+      "cv_accuracy": 0.6386,
+      "fit_accuracy": 0.6386
+    },
+    "ion": {
+      "n": 527,
+      "n_families": 392,
+      "filter": "dictionary_base_and_remote",
+      "w_local": 0.0,
+      "w_remote": 0.0,
+      "w_mark": 1.7012,
+      "w_nonfinal": 5.9785,
+      "w_left_lapse": 0.0,
+      "w_freq": 0.0,
+      "lapse": 3,
+      "cv_accuracy": 0.0342,
+      "fit_accuracy": 0.0342
+    },
+    "ity": {
+      "n": 239,
+      "n_families": 198,
+      "filter": "dictionary_base_and_remote",
+      "w_local": 2.5723,
+      "w_remote": 0.2598,
+      "w_mark": 10.0,
+      "w_nonfinal": 1.4297,
+      "w_left_lapse": 5.4512,
+      "w_freq": 0.0,
+      "lapse": 3,
+      "cv_accuracy": 0.9289,
+      "fit_accuracy": 0.9331
+    },
+    "al": {
+      "n": 425,
+      "n_families": 300,
+      "filter": "dictionary_base_and_remote",
+      "w_local": 0.7773,
+      "w_remote": 0.0332,
+      "w_mark": 3.668,
+      "w_nonfinal": 2.2109,
+      "w_left_lapse": 1.9004,
+      "w_freq": 0.0,
+      "lapse": 3,
+      "cv_accuracy": 0.7482,
+      "fit_accuracy": 0.7576
+    },
+    "ment": {
+      "n": 127,
+      "n_families": 93,
+      "filter": "dictionary_base_and_remote",
+      "w_local": 2.3203,
+      "w_remote": 0.0,
+      "w_mark": 1.2852,
+      "w_nonfinal": 4.6445,
+      "w_left_lapse": 0.0,
+      "w_freq": 0.0,
+      "lapse": 3,
+      "cv_accuracy": 0.8898,
+      "fit_accuracy": 0.8976
+    },
+    "ize": {
+      "n": 167,
+      "n_families": 147,
+      "filter": "dictionary_base_and_remote",
+      "w_local": 2.8027,
+      "w_remote": 0.0137,
+      "w_mark": 1.1289,
+      "w_nonfinal": 1.0781,
+      "w_left_lapse": 1.209,
+      "w_freq": 0.0,
+      "lapse": 3,
+      "cv_accuracy": 0.8683,
+      "fit_accuracy": 0.8683
+    },
+    "ous": {
+      "n": 88,
+      "n_families": 80,
+      "filter": "dictionary_base_and_remote",
+      "w_local": 0.6035,
+      "w_remote": 0.0176,
+      "w_mark": 3.2227,
+      "w_nonfinal": 5.5176,
+      "w_left_lapse": 1.1719,
+      "w_freq": 0.0,
+      "lapse": 3,
+      "cv_accuracy": 0.7273,
+      "fit_accuracy": 0.7386
+    }
+  }
+}
