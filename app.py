@@ -111,36 +111,25 @@ def clean_ending(raw: str):
     return a if a.isalpha() and len(a) <= 12 else None
 
 
+if st.session_state.get("_preview_boot"):
+    md(ui.loading_screen(1.0))
+    _, _mid_btn, _ = st.columns([2, 1, 2])
+    with _mid_btn:
+        if st.button("Enter WordKin", type="primary", use_container_width=True, key="exit_loader_preview"):
+            st.session_state["_preview_boot"] = False
+            st.rerun()
+    st.stop()
+
 if not st.session_state.get("_booted"):
     _boot_slot = st.empty()
-    _slot_md(_boot_slot, ui.loading_screen(0.10, "Loading pronouncing dictionary...", [
-        ("active", "CMU Pronouncing Dictionary"),
-        ("pending", "Wiktionary meanings & origins"),
-        ("pending", "MorphyNet word families"),
-        ("pending", "Pronunciation & syllable predictor"),
-    ]))
+    _slot_md(_boot_slot, ui.loading_screen(0.10))
     lex = get_lexicon()
-    _slot_md(_boot_slot, ui.loading_screen(0.38, "Opening Wiktionary index...", [
-        ("done", f"CMU Pronouncing Dictionary ({len(lex):,} words)"),
-        ("active", "Wiktionary meanings & origins"),
-        ("pending", "MorphyNet word families"),
-        ("pending", "Pronunciation & syllable predictor"),
-    ]))
+    _slot_md(_boot_slot, ui.loading_screen(0.38))
     wikt = get_wikt()
-    _slot_md(_boot_slot, ui.loading_screen(0.68, "Loading MorphyNet word families...", [
-        ("done", f"CMU Pronouncing Dictionary ({len(lex):,} words)"),
-        ("done", "Wiktionary meanings & origins" if wikt else "Wiktionary index (optional)"),
-        ("active", "MorphyNet word families"),
-        ("pending", "Pronunciation & syllable predictor"),
-    ]))
+    _slot_md(_boot_slot, ui.loading_screen(0.68))
     morphy = get_morphy()
     celex = get_celex()
-    _slot_md(_boot_slot, ui.loading_screen(0.92, "Preparing workspace...", [
-        ("done", f"CMU Pronouncing Dictionary ({len(lex):,} words)"),
-        ("done", "Wiktionary meanings & origins" if wikt else "Wiktionary index (optional)"),
-        ("done", "MorphyNet word families" if morphy else "MorphyNet word families (optional)"),
-        ("active", "Pronunciation & syllable predictor"),
-    ]))
+    _slot_md(_boot_slot, ui.loading_screen(0.92))
     st.session_state["_booted"] = True
     _slot_clear(_boot_slot)
 else:
@@ -159,7 +148,7 @@ ENDINGS = [p.affix for p in config.PATTERNS.values()]
 
 # ---------- sidebar ----------
 with st.sidebar:
-    st.markdown("### WordKin Dictionary")
+    md(f'<div class="vbx-brand-side">{ui.logo_svg(mark_only=True)}<span>Word<b>Kin</b></span></div>')
     status_items = [
         ("warn" if lex.is_sample else "ok",
          "Sample only (22 words)" if lex.is_sample else f"Pronunciations: {len(lex):,} words"),
@@ -195,6 +184,9 @@ with st.sidebar:
         use_g2p = st.checkbox("Predict stress for unlisted words", value=True,
                               help="Estimates pronunciation when a word is outside the dictionaries.")
     st.caption("Tip: switch Light / Dark theme from the top-right menu -> Settings.")
+    if st.button("Loader preview", key="replay_loader_btn", use_container_width=True):
+        st.session_state["_preview_boot"] = True
+        st.rerun()
 
 zf = freq.zipf if use_freq else (lambda w: None)
 pron = Pronouncer(lex, wikt, use_g2p=use_g2p, celex=celex, use_online=True)
@@ -415,7 +407,7 @@ def tab_home():
                 for k in range(1, n + 1)
             ])
             ch = (alt.Chart(prob_df)
-                  .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#3D63D6")
+                  .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#D81610")
                   .encode(x=alt.X("Syllable:N", sort=None, title=""),
                           y=alt.Y("Chance (%):Q", scale=alt.Scale(domain=[0, 100])),
                           tooltip=["Syllable", "Chance (%)"])
@@ -690,7 +682,7 @@ def tab_family():
             for k in range(1, int(n_new) + 1)
         ])
         chart = (alt.Chart(prob_df)
-                 .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#3D63D6")
+                 .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color="#D81610")
                  .encode(x=alt.X("Syllable:N", sort=None, title=""),
                          y=alt.Y("Probability:Q", scale=alt.Scale(domain=[0, 100]), title="Chance (%)"),
                          tooltip=["Syllable", "Probability"])

@@ -128,6 +128,14 @@ class TestOOVAndSilentOffline(unittest.TestCase):
         self.assertEqual(audio.explain_difference(sr, 1, word="hello"), [])
 
     def test_loading_screen_and_guide_strip(self):
+        minimal = ui.loading_screen(0.42)
+        self.assertIn("42%", minimal)
+        self.assertIn("<svg", minimal)
+        self.assertIn("#D81610", minimal)
+        self.assertIn("wk-node", minimal)
+        self.assertIn("vbx-orb", minimal)
+        self.assertNotIn("vbx-boot-steps", minimal)
+        self.assertNotIn("vbx-boot-sub", minimal)
         html = ui.loading_screen(0.5, "Opening index...", [("done", "CMU"), ("active", "Wiktionary")])
         self.assertIn("50%", html)
         self.assertIn("Opening index...", html)

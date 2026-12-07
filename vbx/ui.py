@@ -14,31 +14,42 @@ from typing import Dict, List, Optional, Sequence
 
 CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:wght@500;600;700&display=swap');
-:root{--line:rgba(128,128,128,.28);--wash:rgba(128,128,128,.09);--wash-hi:rgba(128,128,128,.16);
---primary:#3D63D6;--primary-soft:rgba(61,99,214,.14);--local:#14A39B;--local-soft:rgba(20,163,155,.16);
---remote:#7C89A6;--remote-soft:rgba(124,137,166,.16);--stress:#F0A202;--stress-soft:rgba(240,162,2,.26);--against:#D2604F;}
+:root{--line:rgba(128,128,128,.26);--wash:rgba(128,128,128,.08);--wash-hi:rgba(128,128,128,.15);
+--primary:#D81610;--primary-deep:#A8100B;--primary-soft:rgba(216,22,16,.13);
+--local:#14A39B;--local-soft:rgba(20,163,155,.15);
+--remote:#7C89A6;--remote-soft:rgba(124,137,166,.15);
+--stress:#F0A202;--stress-soft:rgba(240,162,2,.24);--against:#D81610;}
 html,body,[class*="css"]{font-family:'Source Sans 3',system-ui,'Segoe UI',Roboto,sans-serif;}
 .block-container{max-width:1140px;padding-top:1.7rem;padding-bottom:4rem;}
 h1,h2,h3{font-family:'Source Serif 4',Georgia,serif!important;letter-spacing:-0.01em;}
 p,li,label{font-size:1.01rem;line-height:1.58;}
 footer{visibility:hidden;}
-button[data-baseweb="tab"]{font-size:1rem;font-weight:600;padding:0.75rem 1.15rem;border-radius:10px 10px 0 0;transition:background-color .15s ease;}
+button[data-baseweb="tab"]{font-size:1rem;font-weight:600;padding:0.75rem 1.15rem;border-radius:10px 10px 0 0;transition:background-color .15s ease,color .15s ease;}
+button[data-baseweb="tab"][aria-selected="true"]{color:var(--primary)!important;}
 div[data-baseweb="tab-highlight"]{background-color:var(--primary)!important;height:3px!important;border-radius:3px;}
-button[kind="primary"]{background-color:var(--primary)!important;border-color:var(--primary)!important;color:#fff!important;border-radius:10px!important;font-weight:600!important;}
+button[kind="primary"]{background-color:var(--primary)!important;border-color:var(--primary)!important;color:#fff!important;border-radius:10px!important;font-weight:600!important;transition:background-color .15s ease,transform .12s ease;}
+button[kind="primary"]:hover{background-color:var(--primary-deep)!important;border-color:var(--primary-deep)!important;transform:translateY(-1px);}
 [data-testid="stSidebar"]{border-right:1px solid var(--line);}
+.vbx-brand{display:flex;align-items:center;gap:12px;margin-bottom:.35rem;}
+.vbx-brand-mark{width:54px;height:54px;flex:0 0 54px;}
+.vbx-brand-side{display:flex;align-items:center;gap:10px;margin-bottom:.75rem;padding-bottom:.65rem;border-bottom:1px solid var(--line);}
+.vbx-brand-side svg{width:38px;height:38px;flex:0 0 38px;}
+.vbx-brand-side span{font-family:'Source Serif 4',Georgia,serif;font-size:1.3rem;font-weight:700;letter-spacing:-0.02em;}
+.vbx-brand-side span b{color:var(--primary);}
 .vbx-hero{padding:1.4rem 1.7rem;border:1px solid var(--line);border-left:5px solid var(--primary);border-radius:18px;
-background:linear-gradient(125deg,var(--primary-soft) 0%,var(--local-soft) 58%,var(--wash) 100%);margin-bottom:1.3rem;}
-.vbx-hero h1{font-size:2.5rem;margin:0 0 .35rem 0;font-weight:700;letter-spacing:-0.025em;}
-.vbx-hero p{opacity:.84;font-size:1.08rem;max-width:64ch;margin:0;}
+background:linear-gradient(125deg,var(--primary-soft) 0%,var(--wash) 58%,rgba(128,128,128,.04) 100%);margin-bottom:1.3rem;}
+.vbx-hero h1{font-size:2.5rem;margin:0;font-weight:700;letter-spacing:-0.025em;}
+.vbx-hero h1 b{color:var(--primary);}
+.vbx-hero p{opacity:.84;font-size:1.08rem;max-width:64ch;margin:.35rem 0 0 0;}
 .vbx-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin:.8rem 0 1.2rem 0;}
-.vbx-kpi{border:1px solid var(--line);border-radius:14px;padding:.9rem 1.05rem;background:var(--wash);
-box-shadow:0 2px 8px rgba(0,0,0,.03);}
+.vbx-kpi{border:1px solid var(--line);border-top:3px solid var(--primary);border-radius:14px;padding:.9rem 1.05rem;background:var(--wash);
+box-shadow:0 2px 8px rgba(0,0,0,.04);}
 .vbx-kpi .kval{font-family:'Source Serif 4',Georgia,serif;font-size:1.5rem;font-weight:700;line-height:1.15;}
 .vbx-kpi .klbl{font-size:.86rem;opacity:.74;margin-top:.22rem;}
 .vbx-card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:.8rem 0 1.35rem 0;}
 .vbx-card{border:1px solid var(--line);border-top:3px solid var(--primary);border-radius:14px;padding:1.05rem 1.15rem;background:var(--wash);
-transition:transform .16s ease,border-color .16s ease;}
-.vbx-card:hover{transform:translateY(-2px);border-color:var(--local);}
+transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease;}
+.vbx-card:hover{transform:translateY(-2px);border-color:var(--primary);box-shadow:0 6px 18px var(--primary-soft);}
 .vbx-card .cicon{display:inline-block;font-size:.74rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
 padding:2px 9px;border-radius:999px;background:var(--primary-soft);color:var(--primary);margin-bottom:.5rem;}
 .vbx-card .ctitle{font-family:'Source Serif 4',Georgia,serif;font-size:1.14rem;font-weight:600;margin-bottom:.25rem;}
@@ -46,7 +57,7 @@ padding:2px 9px;border-radius:999px;background:var(--primary-soft);color:var(--p
 .vbx-eq{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:.85rem 1.1rem;border:1px solid var(--line);
 border-radius:16px;background:linear-gradient(135deg,var(--wash) 0%,var(--primary-soft) 100%);margin:.5rem 0 1rem 0;}
 .vbx-eq .eq-part{padding:.38rem .8rem;border-radius:10px;border:1.5px solid var(--local);background:var(--local-soft);font-weight:600;font-size:1.05rem;}
-.vbx-eq .eq-aff{padding:.38rem .8rem;border-radius:10px;border:1.5px solid var(--primary);background:var(--primary-soft);font-weight:600;font-size:1.05rem;}
+.vbx-eq .eq-aff{padding:.38rem .8rem;border-radius:10px;border:1.5px solid var(--primary);background:var(--primary-soft);font-weight:600;font-size:1.05rem;color:var(--primary);}
 .vbx-eq .eq-op{font-size:1.25rem;font-weight:700;opacity:.6;}
 .vbx-eq .eq-res{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:.32rem .75rem;border-radius:12px;
 border:2px solid var(--stress);background:var(--wash);}
@@ -75,7 +86,7 @@ overflow:hidden;text-align:center;background:var(--wash);}
 .vbx-note b{display:block;margin-bottom:.15rem;}
 .vbx-note.warn{border-left-color:#E0A100;background:rgba(240,162,2,.15);}
 .vbx-note.ok{border-left-color:#1C9C63;background:rgba(28,156,99,.15);}
-.vbx-note.err{border-left-color:var(--against);background:rgba(210,96,79,.16);}
+.vbx-note.err{border-left-color:var(--primary);background:rgba(216,22,16,.15);}
 .vbx-chip{display:inline-block;padding:.24rem .75rem;border-radius:999px;font-size:.95rem;margin:0 .38rem .45rem 0;
 border:1.5px solid var(--line);background:var(--wash);}
 .vbx-chip.local{border-color:var(--local);background:var(--local-soft);border-width:2px;font-weight:600;}
@@ -83,7 +94,7 @@ border:1.5px solid var(--line);background:var(--wash);}
 .vbx-chip small{opacity:.72;margin-left:.38rem;font-weight:400;}
 .vbx-step{display:flex;gap:14px;align-items:flex-start;margin:1.3rem 0 .6rem 0;}
 .vbx-step .n{flex:0 0 32px;height:32px;border-radius:50%;background:var(--primary);color:#fff;font-weight:700;
-display:flex;align-items:center;justify-content:center;}
+display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px var(--primary-soft);}
 .vbx-step .t{font-family:'Source Serif 4',Georgia,serif;font-size:1.25rem;font-weight:600;line-height:1.2;}
 .vbx-step .h{opacity:.74;font-size:.96rem;margin-top:2px;}
 .vbx-headline{font-family:'Source Serif 4',Georgia,serif;font-size:1.55rem;font-weight:600;line-height:1.3;margin:.2rem 0 .35rem 0;}
@@ -96,7 +107,7 @@ display:flex;align-items:center;justify-content:center;}
 .vbx-power .bar{height:14px;background:var(--wash);border-radius:7px;overflow:hidden;}
 .vbx-power .bar span{display:block;height:100%;border-radius:7px;}
 .vbx-power .v{font-size:.92rem;opacity:.75;}
-.vbx-badge{display:inline-block;background:var(--stress-soft);font-size:.78rem;font-weight:600;
+.vbx-badge{display:inline-block;background:var(--primary-soft);color:var(--primary);font-size:.78rem;font-weight:700;
 padding:1px 8px;border-radius:999px;margin-left:6px;}
 .vbx-path{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:.4rem 0 .9rem 0;}
 .vbx-path .node{border:1.5px solid var(--line);border-radius:12px;padding:.45rem .8rem;background:var(--wash);}
@@ -107,32 +118,81 @@ padding:1px 8px;border-radius:999px;margin-left:6px;}
 .vbx-meanings{margin:.2rem 0 .8rem 0;padding-left:1.3rem;}
 .vbx-meanings li{margin:.25rem 0;}
 .vbx-pos{display:inline-block;font-size:.82rem;font-weight:600;text-transform:uppercase;letter-spacing:.04em;
-padding:.16rem .6rem;border-radius:999px;background:var(--primary-soft);border:1px solid var(--line);margin:.3rem 0 .45rem 0;}
+padding:.16rem .6rem;border-radius:999px;background:var(--primary-soft);border:1px solid var(--primary);color:var(--primary);margin:.3rem 0 .45rem 0;}
 .vbx-meaning-card{border:1px solid var(--line);border-radius:12px;padding:.75rem 1rem;margin:.4rem 0;background:var(--wash);}
 .vbx-meaning-card .m-ex{font-style:italic;opacity:.78;margin-top:.25rem;font-size:.94rem;}
 .vbx-meaning-card .m-syn{opacity:.8;margin-top:.2rem;font-size:.9rem;}
 .vbx-puzzle{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:.5rem 0 1rem 0;}
 .vbx-piece{border:1.5px solid var(--local);background:var(--local-soft);border-radius:12px;padding:.45rem .85rem;text-align:center;}
-.vbx-piece.aff{border-color:var(--primary);background:var(--primary-soft);}
+.vbx-piece.aff{border-color:var(--primary);background:var(--primary-soft);color:var(--primary);}
 .vbx-piece b{display:block;font-size:1.05rem;}
 .vbx-piece small{display:block;font-size:.8rem;opacity:.78;}
 .vbx-svg-box{border:1px solid var(--line);border-radius:16px;padding:.75rem;background:var(--wash);margin:.5rem 0 1rem 0;overflow-x:auto;}
 .vbx-svg-box svg{display:block;max-width:100%;height:auto;margin:0 auto;}
 @keyframes vbxStripes{0%{background-position:0 0;}100%{background-position:40px 0;}}
+@keyframes wkBob{0%,100%{transform:translateY(0) scale(1);}45%{transform:translateY(-28px) scale(1.06);}70%{transform:translateY(6px) scale(.97);}}
+@keyframes wkWaveBreath{0%,100%{transform:scaleY(1);}50%{transform:scaleY(1.045);}}
+@keyframes wkRing{0%{transform:scale(.82);opacity:.55;}75%,100%{transform:scale(1.62);opacity:0;}}
+@keyframes wkWordPulse{0%,100%{opacity:.94;transform:translateY(0);}50%{opacity:1;transform:translateY(-4px);}}
+@keyframes wkOrbDance{0%,100%{transform:translateY(0) scaleY(.55);}50%{transform:translateY(-8px) scaleY(1.25);}}
+@keyframes wkGlowOrbit{0%{transform:rotate(0deg) scale(1);}50%{transform:rotate(180deg) scale(1.06);}100%{transform:rotate(360deg) scale(1);}}
 .vbx-prog{border:1px solid var(--line);border-radius:14px;padding:.85rem 1.05rem;background:var(--wash);margin:.6rem 0 1rem 0;}
 .vbx-prog-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:.45rem;gap:12px;}
 .vbx-prog-lbl{font-weight:600;font-size:.98rem;}
 .vbx-prog-pct{font-family:'Source Serif 4',Georgia,serif;font-weight:700;font-size:1.15rem;color:var(--primary);}
 .vbx-prog-track{height:12px;border-radius:999px;background:var(--wash-hi);overflow:hidden;border:1px solid var(--line);}
-.vbx-prog-fill{height:100%;border-radius:999px;transition:width .22s ease;
-background-image:linear-gradient(45deg,rgba(255,255,255,.22) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.22) 50%,rgba(255,255,255,.22) 75%,transparent 75%,transparent),linear-gradient(90deg,var(--primary),var(--local));
-background-size:40px 40px,100% 100%;animation:vbxStripes 1.1s linear infinite;}
+.vbx-prog-fill{height:100%;border-radius:999px;transition:width .24s cubic-bezier(.22,1,.36,1);
+background-image:linear-gradient(45deg,rgba(255,255,255,.26) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.26) 50%,rgba(255,255,255,.26) 75%,transparent 75%,transparent),linear-gradient(90deg,#A8100B 0%,#D81610 55%,#FF4B44 100%);
+background-size:40px 40px,100% 100%;animation:vbxStripes .95s linear infinite;box-shadow:0 0 14px rgba(216,22,16,.45);}
 .vbx-prog-det{font-size:.86rem;opacity:.75;margin-top:.35rem;}
-.vbx-boot{max-width:680px;margin:2.2rem auto;padding:1.8rem 2rem;border:1px solid var(--line);border-top:4px solid var(--primary);
-border-radius:20px;background:linear-gradient(145deg,var(--primary-soft) 0%,var(--wash) 60%,var(--local-soft) 100%);}
-.vbx-boot-title{font-family:'Source Serif 4',Georgia,serif;font-size:2rem;font-weight:700;margin:0 0 .25rem 0;}
-.vbx-boot-sub{opacity:.78;font-size:1.02rem;margin:0 0 1.1rem 0;}
-.vbx-boot-steps{display:grid;gap:.55rem;margin-top:.9rem;}
+.vbx-boot{position:relative;overflow:hidden;max-width:620px;margin:2.4rem auto;padding:2.2rem 2rem 2rem 2rem;border:1.5px solid rgba(216,22,16,.28);
+border-radius:26px;text-align:center;
+background:radial-gradient(circle at 50% 24%,rgba(216,22,16,.16) 0%,rgba(216,22,16,.04) 48%,var(--wash) 100%);
+box-shadow:0 18px 46px rgba(216,22,16,.12),0 2px 12px rgba(0,0,0,.08);transition:transform .28s ease,box-shadow .28s ease,border-color .28s ease;}
+.vbx-boot:hover{border-color:rgba(216,22,16,.65);box-shadow:0 22px 54px rgba(216,22,16,.2),0 4px 16px rgba(0,0,0,.1);}
+.vbx-boot-aura{position:absolute;inset:-40% -20%;pointer-events:none;
+background:conic-gradient(from 0deg at 50% 50%,transparent 0deg,rgba(216,22,16,.12) 70deg,transparent 140deg,rgba(255,255,255,.06) 220deg,transparent 300deg);
+animation:wkGlowOrbit 14s linear infinite;}
+.vbx-boot-stage{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;}
+.vbx-boot-logo{width:270px;max-width:80vw;height:auto;cursor:pointer;user-select:none;filter:drop-shadow(0 10px 22px rgba(216,22,16,.2));
+transition:transform .25s cubic-bezier(.34,1.56,.64,1);}
+.vbx-boot-logo:hover{transform:scale(1.04);}
+.vbx-boot-logo:active{transform:scale(.95);}
+.wk-node{transform-box:fill-box;transform-origin:center;cursor:pointer;transition:transform .22s cubic-bezier(.34,1.56,.64,1),filter .22s ease;}
+.wk-node-1{animation:wkBob 1.65s ease-in-out infinite 0s;}
+.wk-node-2{animation:wkBob 1.65s ease-in-out infinite .24s;}
+.wk-node-3{animation:wkBob 1.65s ease-in-out infinite .48s;}
+.wk-node:hover{animation-play-state:paused;transform:translateY(-42px) scale(1.28);filter:drop-shadow(0 0 28px rgba(216,22,16,.9));}
+.wk-node:active{transform:translateY(10px) scale(.86);}
+.wk-ring{transform-box:fill-box;transform-origin:center;pointer-events:none;}
+.wk-ring-1{animation:wkRing 2.1s cubic-bezier(.16,1,.3,1) infinite 0s;}
+.wk-ring-2{animation:wkRing 2.1s cubic-bezier(.16,1,.3,1) infinite .3s;}
+.wk-ring-3{animation:wkRing 2.1s cubic-bezier(.16,1,.3,1) infinite .6s;}
+.wk-wave{transform-box:fill-box;transform-origin:bottom center;animation:wkWaveBreath 2.4s ease-in-out infinite;}
+.wk-word{transform-box:fill-box;transform-origin:center;animation:wkWordPulse 2.4s ease-in-out infinite;}
+.vbx-boot-eq{display:flex;justify-content:center;align-items:center;gap:14px;height:44px;margin:.6rem 0 1.05rem 0;}
+.vbx-orb{width:14px;height:28px;border-radius:999px;cursor:pointer;outline:none;border:none;
+background:linear-gradient(180deg,#FF4B44 0%,#D81610 100%);
+box-shadow:0 4px 12px rgba(216,22,16,.35);
+transition:transform .2s cubic-bezier(.34,1.56,.64,1),background .2s ease,box-shadow .2s ease;
+animation:wkOrbDance 1.05s ease-in-out infinite;}
+.vbx-orb.ink{background:linear-gradient(180deg,currentColor 0%,#D81610 140%);box-shadow:0 4px 12px rgba(128,128,128,.25);}
+.vbx-orb:nth-child(2){animation-delay:.12s;height:36px;}
+.vbx-orb:nth-child(3){animation-delay:.24s;height:42px;}
+.vbx-orb:nth-child(4){animation-delay:.36s;height:36px;}
+.vbx-orb:nth-child(5){animation-delay:.48s;height:28px;}
+.vbx-orb:hover{animation-play-state:paused;transform:scale(1.38) translateY(-7px);background:#D81610;box-shadow:0 0 20px rgba(216,22,16,.75);}
+.vbx-orb:focus{transform:scale(1.45) rotate(12deg);box-shadow:0 0 0 4px rgba(216,22,16,.28),0 0 22px rgba(216,22,16,.8);}
+.vbx-orb:active{transform:scale(.82);}
+.vbx-boot-meter{width:100%;max-width:440px;margin:0 auto;}
+.vbx-boot-pct-pill{display:inline-block;font-family:'Source Serif 4',Georgia,serif;font-size:1.55rem;font-weight:700;
+color:var(--primary);letter-spacing:-0.02em;margin-bottom:.4rem;}
+.vbx-boot-track{height:14px;border-radius:999px;background:var(--wash-hi);overflow:hidden;border:1.5px solid rgba(216,22,16,.28);padding:2px;}
+.vbx-boot-fill{height:100%;border-radius:999px;transition:width .28s cubic-bezier(.22,1,.36,1);
+background-image:linear-gradient(45deg,rgba(255,255,255,.3) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.3) 50%,rgba(255,255,255,.3) 75%,transparent 75%,transparent),linear-gradient(90deg,#141417 0%,#D81610 42%,#FF524B 100%);
+background-size:36px 36px,100% 100%;animation:vbxStripes .8s linear infinite;box-shadow:0 0 16px rgba(216,22,16,.55);}
+.vbx-boot-stage-txt{font-size:.94rem;font-weight:600;opacity:.82;margin-top:.55rem;}
+.vbx-boot-steps{display:grid;gap:.55rem;margin-top:.9rem;width:100%;max-width:440px;text-align:left;}
 .vbx-boot-step{display:flex;align-items:center;gap:10px;padding:.48rem .75rem;border-radius:10px;
 border:1px solid var(--line);background:var(--wash);font-size:.94rem;}
 .vbx-boot-step.active{border-color:var(--primary);background:var(--primary-soft);font-weight:600;}
@@ -141,7 +201,7 @@ border:1px solid var(--line);background:var(--wash);font-size:.94rem;}
 .vbx-boot-step.active .vbx-boot-dot{background:var(--primary);box-shadow:0 0 0 4px var(--primary-soft);}
 .vbx-boot-step.done .vbx-boot-dot{background:#1C9C63;}
 .vbx-guide-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:.4rem 0 1rem 0;}
-.vbx-guide-pill{border:1px solid var(--line);border-radius:12px;padding:.65rem .9rem;background:var(--wash);font-size:.92rem;}
+.vbx-guide-pill{border:1px solid var(--line);border-top:2.5px solid var(--primary);border-radius:12px;padding:.65rem .9rem;background:var(--wash);font-size:.92rem;}
 .vbx-guide-pill b{display:block;font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:var(--primary);margin-bottom:2px;}
 @media (max-width:640px){.vbx-power{grid-template-columns:1fr;}.vbx-tile{min-width:78px;}}
 """
@@ -151,8 +211,87 @@ def esc(x) -> str:
     return _html.escape(str(x), quote=True)
 
 
+def logo_svg(animated: bool = False, mark_only: bool = False, cls: str = "") -> str:
+    """Crisp vector WordKin logo using its crimson (#D81610), ink (currentColor), and transparent-cutout geometry."""
+    vb = "360 220 780 780" if mark_only else "315 190 870 1045"
+    wave_cls = ' class="wk-wave"' if animated else ""
+    word_cls = ' class="wk-word"' if animated else ""
+    rings = ""
+    if animated:
+        rings = (
+            '<circle class="wk-ring wk-ring-1" cx="463.14" cy="330.84" r="76" fill="none" stroke="#D81610" stroke-width="10"/>'
+            '<circle class="wk-ring wk-ring-2" cx="750" cy="427.58" r="76" fill="none" stroke="#D81610" stroke-width="10"/>'
+            '<circle class="wk-ring wk-ring-3" cx="1036.86" cy="544" r="76" fill="none" stroke="#D81610" stroke-width="10"/>'
+        )
+    c1_cls = ' class="wk-node wk-node-1"' if animated else ""
+    c2_cls = ' class="wk-node wk-node-2"' if animated else ""
+    c3_cls = ' class="wk-node wk-node-3"' if animated else ""
+    arch_cls = ' class="wk-node wk-node-2"' if animated else ""
+
+    w_path = (
+        "M 660.52 216.70 C 689.18 222.29 717.38 246.90 719.55 283.94 "
+        "C 721.48 316.69 701.64 345.82 671.39 356.60 C 663.52 359.39 655.41 360.63 647.04 360.75 "
+        "C 635.10 360.93 623.61 363.45 613.21 369.51 C 591.05 382.48 578.53 401.59 576.77 427.49 "
+        "C 576.30 434.46 575.94 441.55 574.36 448.31 C 566.08 483.62 534.12 505.03 501.63 504.04 "
+        "C 465.30 502.93 434.75 474.44 431.78 438.21 C 431.43 433.76 431.14 429.31 430.80 424.88 "
+        "C 428.18 390.76 400.23 365.57 372.32 361.96 C 368.00 361.40 363.66 361.01 359.33 360.76 "
+        "C 347.48 360.97 336.09 363.50 325.79 369.53 C 303.62 382.50 291.10 401.61 289.33 427.51 "
+        "C 288.86 434.47 288.51 441.57 286.93 448.33 C 278.63 483.62 246.67 505.03 214.18 504.04 "
+        "C 177.86 502.93 147.30 474.44 144.33 438.21 C 143.97 433.76 143.69 429.31 143.36 424.88 "
+        "C 140.73 390.76 112.78 365.57 84.87 361.96 C 79.84 361.31 74.75 360.88 69.68 360.63 "
+        "C 38.15 359.17 11.21 337.41 3.05 306.86 C 0.96 299.07 0.66 291.14 0.66 283.18 "
+        "C 0.66 254.02 0.46 147.64 0.30 74.14 C 0.23 33.78 33.10 1.10 73.47 1.44 "
+        "C 113.25 1.76 145.36 34.06 145.44 73.84 C 145.59 146.88 145.83 253.36 145.91 282.45 "
+        "C 145.91 289.12 146.02 295.93 147.34 302.41 C 153.83 334.88 182.40 358.34 215.30 358.70 "
+        "C 249.09 359.05 278.00 336.47 285.28 303.72 C 286.52 298.16 286.65 292.36 287.27 286.68 "
+        "C 287.63 283.30 287.70 279.86 288.13 276.50 C 288.09 240.28 287.93 142.84 287.77 74.12 "
+        "C 287.70 33.76 320.57 1.08 360.94 1.42 C 400.71 1.74 432.83 34.04 432.91 73.82 "
+        "C 433.06 146.86 433.30 253.34 433.38 282.43 C 433.38 289.10 433.49 295.91 434.80 302.39 "
+        "C 441.30 334.86 469.87 358.32 502.77 358.68 C 536.56 359.04 565.46 336.46 572.75 303.70 "
+        "C 573.98 298.14 574.12 292.34 574.74 286.66 C 575.21 282.23 575.19 277.70 576.14 273.39 "
+        "C 585.89 229.00 627.91 210.30 660.57 216.68 Z"
+    )
+    wordmark = ""
+    if not mark_only:
+        wordmark = (
+            f'<g{word_cls}>'
+            '<text x="748" y="1175" text-anchor="middle" '
+            'font-family="Source Serif 4, Georgia, serif" font-size="182" font-weight="700" letter-spacing="-4">'
+            '<tspan fill="currentColor">Word</tspan><tspan fill="#D81610">Kin</tspan></text>'
+            '</g>'
+        )
+    c_attr = f' class="{esc(cls)}"' if cls else ""
+    return (
+        f'<svg{c_attr} viewBox="{vb}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="WordKin">'
+        '<defs><mask id="wkMidCut" maskUnits="userSpaceOnUse">'
+        '<rect x="300" y="200" width="900" height="900" fill="#ffffff"/>'
+        '<rect x="668" y="404" width="162" height="221" rx="22" fill="#000000"/>'
+        '</mask></defs>'
+        f'<g{wave_cls} mask="url(#wkMidCut)">'
+        f'<path transform="translate(389,470)" fill="#D81610" d="{w_path}"/>'
+        '</g>'
+        f'{rings}'
+        f'<circle{c1_cls} cx="463.14" cy="330.84" r="73.82" fill="#D81610"/>'
+        f'<g{c2_cls}>'
+        '<circle cx="750" cy="427.58" r="73.82" fill="#D81610"/>'
+        '</g>'
+        f'<path{arch_cls} fill="#D81610" d="M 822.18 625.89 C 822.18 585.62 789.14 551.95 749.61 551.95 '
+        'C 710.08 551.95 677.04 585.62 677.04 625.89 Z"/>'
+        f'<circle{c3_cls} cx="1036.86" cy="544" r="73.82" fill="#D81610"/>'
+        f'{wordmark}</svg>'
+    )
+
+
 def hero(title: str, tagline: str, strip_html: str = "") -> str:
-    return f'<div class="vbx-hero"><h1>{esc(title)}</h1><p>{esc(tagline)}</p>{strip_html}</div>'
+    brand_mark = logo_svg(animated=False, mark_only=True, cls="vbx-brand-mark")
+    if title == "WordKin":
+        heading = '<h1>Word<b>Kin</b></h1>'
+    else:
+        heading = f'<h1>{esc(title)}</h1>'
+    return (
+        f'<div class="vbx-hero"><div class="vbx-brand">{brand_mark}'
+        f'<div>{heading}<p>{esc(tagline)}</p></div></div>{strip_html}</div>'
+    )
 
 
 def kpi_row(items: Sequence[tuple]) -> str:
@@ -269,7 +408,7 @@ def stress_wave_svg(digits: Sequence[int], word: str = "",
     nodes = []
     for i, (x, y, d) in enumerate(zip(xs, ys, digits), 1):
         r = 16 if d == 1 else (12 if d == 2 else 9)
-        fill = "#F0A202" if d == 1 else ("#3D63D6" if d == 2 else "#8793AD")
+        fill = "#F0A202" if d == 1 else ("#D81610" if d == 2 else "#8793AD")
         chunk = syllables[i - 1] if (syllables and i - 1 < len(syllables)) else f"syl {i}"
         lbl = chunk.upper() if d == 1 else chunk
         glow = f'<circle cx="{x:.1f}" cy="{y:.1f}" r="23" fill="rgba(240,162,2,0.22)"/>' if d == 1 else ""
@@ -374,11 +513,11 @@ def family_hub_svg(center_word: str, relatives: Sequence[str]) -> str:
         ny = cy + ry * math.sin(ang)
         lines.append(f'<line x1="{cx:.1f}" y1="{cy:.1f}" x2="{nx:.1f}" y2="{ny:.1f}" stroke="rgba(128,128,128,0.42)" stroke-width="1.8"/>')
         nodes.append(
-            f'<rect x="{nx - 64:.1f}" y="{ny - 15:.1f}" width="128" height="30" rx="15" fill="rgba(61,99,214,0.14)" stroke="#7C89A6" stroke-width="1.5"/>'
+            f'<rect x="{nx - 64:.1f}" y="{ny - 15:.1f}" width="128" height="30" rx="15" fill="rgba(128,128,128,0.14)" stroke="#7C89A6" stroke-width="1.5"/>'
             f'<text x="{nx:.1f}" y="{ny + 4:.1f}" text-anchor="middle" fill="currentColor" font-size="12.5" font-weight="600">{esc(r[:15])}</text>'
         )
     hub = (
-        f'<rect x="{cx - 80:.1f}" y="{cy - 24:.1f}" width="160" height="48" rx="24" fill="rgba(20,163,155,0.24)" stroke="#14A39B" stroke-width="2.5"/>'
+        f'<rect x="{cx - 80:.1f}" y="{cy - 24:.1f}" width="160" height="48" rx="24" fill="rgba(216,22,16,0.16)" stroke="#D81610" stroke-width="2.5"/>'
         f'<text x="{cx:.1f}" y="{cy + 5:.1f}" text-anchor="middle" fill="currentColor" font-size="15" font-weight="700">{esc(center_word[:16])}</text>'
     )
     svg = f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg">{orbit}{"".join(lines)}{"".join(nodes)}{hub}</svg>'
@@ -467,21 +606,42 @@ def progress_bar(frac: float, label: str, detail: str = "") -> str:
     )
 
 
-def loading_screen(frac: float, stage: str, steps: Sequence[tuple], title: str = "WordKin",
-                   subtitle: str = "Preparing dictionaries, word families, and pronunciation models...") -> str:
-    """Full-canvas interactive loading page with real step progress. steps: (state 'pending'|'active'|'done', text)."""
-    rows = "".join(
-        f'<div class="vbx-boot-step {esc(st_)}"><span class="vbx-boot-dot"></span><span>{esc(txt)}</span></div>'
-        for st_, txt in steps
+def loading_screen(frac: float, stage: str = "", steps: Sequence[tuple] = (),
+                   title: str = "", subtitle: str = "") -> str:
+    """Animated, interactive WordKin logo loading screen with real percentage progress."""
+    pct = max(0.0, min(100.0, float(frac) * 100.0))
+    brand = logo_svg(animated=True, mark_only=False, cls="vbx-boot-logo")
+    orbs = (
+        '<div class="vbx-boot-eq">'
+        '<span class="vbx-orb" tabindex="0"></span>'
+        '<span class="vbx-orb ink" tabindex="0"></span>'
+        '<span class="vbx-orb" tabindex="0"></span>'
+        '<span class="vbx-orb ink" tabindex="0"></span>'
+        '<span class="vbx-orb" tabindex="0"></span>'
+        '</div>'
     )
-    bar = progress_bar(frac, stage)
-    return (
-        f'<div class="vbx-boot">'
-        f'<div class="vbx-boot-title">{esc(title)}</div>'
-        f'<div class="vbx-boot-sub">{esc(subtitle)}</div>'
-        f'{bar}'
-        f'<div class="vbx-boot-steps">{rows}</div>'
+    meter = (
+        f'<div class="vbx-boot-meter">'
+        f'<div class="vbx-boot-pct-pill">{pct:.0f}%</div>'
+        f'<div class="vbx-boot-track"><div class="vbx-boot-fill" style="width:{pct:.1f}%"></div></div>'
         f'</div>'
+    )
+    extra = ""
+    if title:
+        extra += f'<div class="vbx-boot-title">{esc(title)}</div>'
+    if subtitle:
+        extra += f'<div class="vbx-boot-sub">{esc(subtitle)}</div>'
+    if stage:
+        extra += f'<div class="vbx-boot-stage-txt">{esc(stage)}</div>'
+    if steps:
+        rows = "".join(
+            f'<div class="vbx-boot-step {esc(st_)}"><span class="vbx-boot-dot"></span><span>{esc(txt)}</span></div>'
+            for st_, txt in steps
+        )
+        extra += f'<div class="vbx-boot-steps">{rows}</div>'
+    return (
+        f'<div class="vbx-boot"><div class="vbx-boot-aura"></div>'
+        f'<div class="vbx-boot-stage">{brand}{orbs}{meter}{extra}</div></div>'
     )
 
 
