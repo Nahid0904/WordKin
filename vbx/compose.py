@@ -226,3 +226,190 @@ def build_merge_voters(
         if rv is not None and 1 <= rv <= n2:
             bases.append(model.Base(r, n1 + rv, "remote", zipf_fn(r)))
     return bases, n1 + n2
+
+
+# Standard linguistic glosses only as last-resort fallback when Wiktionary affix entry is unavailable
+_PREFIX_GLOSS_FALLBACK: Dict[str, str] = {
+    "un": "not; opposite or reversal of",
+    "re": "again; anew; back",
+    "dis": "not; opposite of; undo",
+    "mis": "wrongly; badly",
+    "non": "not; absence of",
+    "pre": "before; prior to",
+    "post": "after; following",
+    "over": "excessively; above normal degree",
+    "under": "beneath; insufficiently",
+    "super": "above; superior; extremely",
+    "anti": "against; opposed to",
+    "sub": "under; secondary to",
+    "inter": "between; among",
+    "out": "beyond; surpassing",
+    "de": "reversal; removal of",
+    "in": "not; lacking",
+    "im": "not; lacking",
+    "co": "together; joint",
+    "hyper": "excessively; beyond",
+    "micro": "very small; microscopic",
+    "semi": "half; partly",
+}
+
+_SUFFIX_GLOSS_FALLBACK: Dict[str, Tuple[str, str]] = {
+    "able": ("adj", "capable of being; suitable for"),
+    "ible": ("adj", "capable of being; suitable for"),
+    "ive": ("adj", "tending to; having the quality of"),
+    "ion": ("noun", "action, process, or resulting state of"),
+    "ation": ("noun", "action, process, or resulting state of"),
+    "ition": ("noun", "action, process, or resulting state of"),
+    "ity": ("noun", "state, quality, or condition of being"),
+    "al": ("adj", "relating to or characterized by"),
+    "ment": ("noun", "act, result, or means of"),
+    "ize": ("verb", "to make, cause to become, or treat with"),
+    "ify": ("verb", "to make or become"),
+    "ous": ("adj", "full of; having the qualities of"),
+    "ness": ("noun", "state or quality of being"),
+    "less": ("adj", "without; lacking"),
+    "ful": ("adj", "full of; characterized by"),
+    "er": ("noun", "one who or that which performs"),
+    "or": ("noun", "one who or that which performs"),
+    "ly": ("adv", "in the manner of"),
+}
+
+
+def _short_gloss(text: Optional[str], limit: int = 120) -> Optional[str]:
+    if not text:
+        return None
+    s = re.sub(r"\([^)]*\)", "", str(text)).strip()
+    s = re.split(r"[;\n]", s)[0].strip().rstrip(".")
+    if len(s) > limit:
+        s = s[: limit - 3].rsplit(" ", 1)[0] + "..."
+    return s or None
+
+
+def _lookup_gloss(word: str, wikt=None, wordnet_fn=None, online_fn=None) -> Tuple[Optional[str], Optional[str], str]:
+    """Fetch (short_gloss, pos, source_label) for a lexical word."""
+    from . import wiktionary as wikt_mod
+    w = (word or "").strip().lower()
+    if not w:
+        return None, None, ""
+    if wikt is not None:
+        try:
+            resolved = wikt_mod.resolve_meanings(wikt, w, per_pos=3)
+            for block in resolved:
+                pos = block.get("pos") or None
+                for it in block.get("items") or []:
+                    ls = it.get("lemma_senses") or []
+                    raw = ls[0] if ls else it.get("gloss")
+                    if raw and not raw.lower().startswith(("plural of ", "past tense of ", "form of ")):
+                        return _short_gloss(raw), pos, "Wiktionary"
+        except Exception:  # noqa: BLE001
+            pass
+    if wordnet_fn is not None:
+        try:
+            senses = wordnet_fn(w, limit=1) or []
+            if senses:
+                return _short_gloss(senses[0].get("gloss")), senses[0].get("pos"), "WordNet"
+        except Exception:  # noqa: BLE001
+            pass
+    if online_fn is not None:
+        try:
+            o = online_fn(w)
+            if o and o.get("definitions"):
+                return _short_gloss(o["definitions"][0]), None, "Online dictionary"
+        except Exception:  # noqa: BLE001
+            pass
+    return None, None, ""
+
+
+def _affix_gloss(affix: str, wikt=None, is_prefix: bool = False) -> Tuple[Optional[str], Optional[str], str]:
+    from . import wiktionary as wikt_mod
+    a = (affix or "").strip().lower().strip("-")
+    if not a:
+        return None, None, ""
+    if wikt is not None:
+        try:
+            g = wikt_mod.part_meaning(wikt, f"{a}-" if is_prefix else f"-{a}")
+            if g:
+                pos_guess = None if is_prefix else _SUFFIX_GLOSS_FALLBACK.get(a, (None, ""))[0]
+                return _short_gloss(g, 90), pos_guess, "Wiktionary"
+        except Exception:  # noqa: BLE001
+            pass
+    if is_prefix and a in _PREFIX_GLOSS_FALLBACK:
+        return _PREFIX_GLOSS_FALLBACK[a], None, "English prefix pattern"
+    if (not is_prefix) and a in _SUFFIX_GLOSS_FALLBACK:
+        pos_g, txt = _SUFFIX_GLOSS_FALLBACK[a]
+        return txt, pos_g, "English suffix pattern"
+    return None, None, ""
+
+
+def suggest_affixed_meaning(
+    prefix: str, base: str, suffix: str, surface: str,
+    wikt=None, wordnet_fn=None, online_fn=None,
+) -> Dict[str, object]:
+    """Compose possible meaning(s) from combined prefix/base/suffix plus attested meaning if word exists."""
+    attested_g, attested_pos, attested_src = _lookup_gloss(surface, wikt, wordnet_fn, online_fn)
+    base_g, base_pos, base_src = _lookup_gloss(base, wikt, wordnet_fn, online_fn)
+    pre_g, _, pre_src = _affix_gloss(prefix, wikt, is_prefix=True) if prefix else (None, None, "")
+    suf_g, suf_pos, suf_src = _affix_gloss(suffix, wikt, is_prefix=False) if suffix else (None, None, "")
+
+    out_pos = suf_pos or attested_pos or base_pos or "word"
+    ingredients = []
+    if prefix:
+        ingredients.append({"part": f"{prefix}-", "role": "Prefix", "gloss": pre_g or "prefix modifier", "source": pre_src})
+    ingredients.append({"part": base, "role": f"Base ({base_pos or 'word'})", "gloss": base_g or f"concept of '{base}'", "source": base_src or "unlisted"})
+    if suffix:
+        ingredients.append({"part": f"-{suffix}", "role": "Suffix", "gloss": suf_g or f"adds -{suffix}", "source": suf_src})
+
+    base_phrase = f"'{base}' ({base_g})" if base_g else f"'{base}'"
+    if prefix and suffix:
+        pre_clause = pre_g or prefix
+        suf_clause = suf_g or f"having the quality of (-{suffix})"
+        composed = f"({out_pos}) {pre_clause.capitalize()} — {suf_clause} {base_phrase}."
+    elif suffix:
+        suf_clause = suf_g or f"derived from (-{suffix})"
+        composed = f"({out_pos}) {suf_clause.capitalize()} {base_phrase}."
+    elif prefix:
+        pre_clause = pre_g or prefix
+        composed = f"({out_pos}) {pre_clause.capitalize()} applied to {base_phrase}."
+    else:
+        composed = f"({out_pos}) {base_g or base}."
+
+    return {
+        "surface": surface,
+        "pos": out_pos,
+        "composed": composed,
+        "attested": attested_g,
+        "attested_source": attested_src,
+        "ingredients": ingredients,
+    }
+
+
+def suggest_merge_meaning(
+    w1: str, w2: str, rel_kind: str, surface: str,
+    wikt=None, wordnet_fn=None, online_fn=None,
+) -> Dict[str, object]:
+    """Compose possible meaning for merged words w1 + w2 using semantic head-right structure."""
+    solid = f"{w1}{w2}"
+    attested_g, attested_pos, attested_src = _lookup_gloss(solid, wikt, wordnet_fn, online_fn)
+    g1, p1, s1 = _lookup_gloss(w1, wikt, wordnet_fn, online_fn)
+    g2, p2, s2 = _lookup_gloss(w2, wikt, wordnet_fn, online_fn)
+    head_pos = attested_pos or p2 or "word"
+
+    w1_phrase = f"'{w1}' ({g1})" if g1 else f"'{w1}'"
+    w2_phrase = f"'{w2}' ({g2})" if g2 else f"'{w2}'"
+    if rel_kind == "phrase":
+        composed = f"({head_pos}) A form or sense of {w2_phrase} qualified or modified by {w1_phrase}."
+    else:
+        composed = f"({head_pos}) A type or instance of {w2_phrase} related to, for, or characterized by {w1_phrase}."
+
+    ingredients = [
+        {"part": w1, "role": f"Word 1 ({p1 or 'modifier'})", "gloss": g1 or f"concept of '{w1}'", "source": s1 or "unlisted"},
+        {"part": w2, "role": f"Word 2 / Head ({p2 or 'head'})", "gloss": g2 or f"concept of '{w2}'", "source": s2 or "unlisted"},
+    ]
+    return {
+        "surface": surface,
+        "pos": head_pos,
+        "composed": composed,
+        "attested": attested_g,
+        "attested_source": attested_src,
+        "ingredients": ingredients,
+    }

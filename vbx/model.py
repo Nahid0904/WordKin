@@ -235,6 +235,7 @@ def load_model_accuracies(path: Optional[Path] = None) -> Dict[str, object]:
             "n_families": g.get("n_families"),
             "dataset": data.get("dataset", "CMU + Wiktionary + MorphyNet"),
             "models": list(g.get("all_models", [])),
+            "by_affix": dict(data.get("by_affix", {})),
         }
     except Exception:  # noqa: BLE001
         return {}

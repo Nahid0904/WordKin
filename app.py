@@ -422,9 +422,19 @@ def tab_home():
              short_names.get(m["model"], m["model"]))
             for m in acc_info["models"]
         ]))
+        by_aff = acc_info.get("by_affix", {})
+        aff_note = ""
+        if by_aff:
+            top_affs = sorted(
+                ((a, v.get("cv_accuracy")) for a, v in by_aff.items() if v.get("cv_accuracy") is not None),
+                key=lambda x: -x[1],
+            )[:3]
+            if top_affs:
+                aff_note = " Per-ending Voting Bases CV: " + ", ".join(f"-{a} {c:.1%}" for a, c in top_affs) + "."
         st.caption(
-            f"Measured on {acc_info.get('n', 0):,} dictionary-concordance disagreement cases across "
+            f"Measured honestly on {acc_info.get('n', 0):,} hard dictionary-concordance disagreement cases across "
             f"{acc_info.get('n_families', 0):,} connected families ({acc_info.get('dataset', 'CMU + Wiktionary + MorphyNet')})."
+            f"{aff_note}"
         )
 
     st.divider()
@@ -655,7 +665,7 @@ def _render_family_prediction(
     eq_base: str, eq_affix: str = "", eq_prefix: str = "", eq_second_word: str = "",
     actual=None, actual_pron=None, dropped=(), fam=None,
     vstore=None, review_base: str = "", review_ending: str = "", review_key: str = "rev",
-    meaning_words=(), rejected=(),
+    meaning_words=(), rejected=(), composed_meaning=None,
 ) -> None:
     st.session_state["last_pred"] = {
         "label": new_label, "word": combined_word,
@@ -698,6 +708,10 @@ def _render_family_prediction(
 
     if dropped:
         st.caption(f"Note: {', '.join(dropped)} was excluded from voting because it is the target word.")
+
+    if composed_meaning:
+        st.markdown("#### Possible Meaning of the New Word")
+        md(ui.meaning_prediction_card(composed_meaning))
 
     with st.expander("Who has the biggest influence? (Voting power analysis)"):
         try:
@@ -842,10 +856,16 @@ def _tab_family_merge():
     else:
         syl_parts = syllables.syllabify_word(solid, int(n_new))
 
+    comp_meaning = compose.suggest_merge_meaning(
+        w1, w2, rel_kind, combined_word, wikt=wikt,
+        wordnet_fn=meanings.wordnet_senses if use_wordnet else None,
+        online_fn=online.lookup_online,
+    )
     _render_family_prediction(
         new_label=f"{w1} + {w2}", combined_word=combined_word, syl_parts=syl_parts, pred=pred,
         bases=bases, n_new=int(n_new), params=params, eq_base=w1, eq_second_word=w2,
         actual=actual, actual_pron=actual_pron, meaning_words=[w1, w2] + chosen1[:3] + chosen2[:3],
+        composed_meaning=comp_meaning,
     )
 
 
@@ -995,12 +1015,17 @@ def tab_family():
     else:
         syl_parts = syllables.syllabify_word(combined_word, int(n_new))
 
+    comp_meaning = compose.suggest_affixed_meaning(
+        prefix, base, affix, combined_word, wikt=wikt,
+        wordnet_fn=meanings.wordnet_senses if use_wordnet else None,
+        online_fn=online.lookup_online,
+    )
     _render_family_prediction(
         new_label=new_label, combined_word=combined_word, syl_parts=syl_parts, pred=pred,
         bases=bases, n_new=int(n_new), params=params, eq_base=base, eq_affix=affix, eq_prefix=prefix,
         actual=actual, actual_pron=actual_pron, dropped=dropped, fam=fam, vstore=vstore,
         review_base=base, review_ending=affix, review_key=f"rev_{prefix}_{base}_{affix}",
-        meaning_words=[base] + list(chosen), rejected=rejected,
+        meaning_words=[base] + list(chosen), rejected=rejected, composed_meaning=comp_meaning,
     )
 
 

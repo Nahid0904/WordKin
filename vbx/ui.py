@@ -748,3 +748,33 @@ def dataset_acks(items: Sequence[tuple]) -> str:
         for name, why in items
     )
     return f'<div class="vbx-ack">{cards}</div>'
+
+
+def meaning_prediction_card(info: dict) -> str:
+    """Visual card showing predicted compositional meaning (+ attested dictionary sense if real)."""
+    surf = info.get("surface", "")
+    pos = info.get("pos", "word")
+    composed = info.get("composed", "")
+    attested = info.get("attested")
+    attested_src = info.get("attested_source") or "Dictionary"
+    ing_html = "".join(
+        f'<div class="vbx-ack-item"><b>{esc(it["part"])} ({esc(it["role"])})</b>'
+        f'<span>{esc(it["gloss"])}'
+        f'{(" — " + esc(it["source"])) if it.get("source") else ""}</span></div>'
+        for it in (info.get("ingredients") or [])
+    )
+    att_block = (
+        f'<div class="vbx-note ok"><b>Attested in {esc(attested_src)} ({esc(pos)})</b>'
+        f'<span>{esc(attested)}</span></div>'
+        if attested else
+        '<div class="vbx-note"><b>Unlisted / newly combined form</b>'
+        '<span>Not found as a single dictionary headword — meaning below is composed from its combining parts.</span></div>'
+    )
+    return (
+        f'<div class="vbx-verdict" style="margin-top:0.65rem">'
+        f'<div class="big">Possible Meaning of &ldquo;{esc(surf)}&rdquo;</div>'
+        f'<div class="vbx-sub" style="margin-top:0.25rem;font-size:0.96rem">{esc(composed)}</div>'
+        f'</div>'
+        f'{att_block}'
+        f'<div class="vbx-ack" style="margin-top:0.35rem">{ing_html}</div>'
+    )

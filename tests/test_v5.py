@@ -139,7 +139,7 @@ class _StubWikt:
         self._e = entries
 
     def lookup(self, w):
-        return self._e.get(w.lower(), [])
+        return [{"word": w.lower(), **e} for e in self._e.get(w.lower(), [])]
 
 
 class _StubPron:
@@ -221,6 +221,32 @@ class TestComposeAndHomeAccuracies(unittest.TestCase):
         self.assertIn("-able", eq_pre)
         eq_merge = ui.word_equation("over", "", "overinteresting", second_word="interesting")
         self.assertIn("interesting", eq_merge)
+
+    def test_composed_meaning_predictions_and_card(self):
+        wikt = _StubWikt({
+            "predict": [{"pos": "verb", "senses": ["to state or tell in advance"]}],
+            "unpredictable": [{"pos": "adj", "senses": ["unable to be predicted"]}],
+            "over": [{"pos": "adv", "senses": ["excessively"]}],
+            "interesting": [{"pos": "adj", "senses": ["arousing curiosity or attention"]}],
+            "beautiful": [{"pos": "adj", "senses": ["pleasing to the senses"]}],
+            "looks": [{"pos": "noun", "senses": ["appearance"]}],
+        })
+        m1 = compose.suggest_affixed_meaning("un", "predict", "able", "unpredictable", wikt=wikt)
+        self.assertIn("predict", m1["composed"])
+        self.assertEqual(m1["attested"], "unable to be predicted")
+        card1 = ui.meaning_prediction_card(m1)
+        self.assertIn("Possible Meaning of", card1)
+
+        m2 = compose.suggest_merge_meaning("beautiful", "looks", "phrase", "beautiful looks", wikt=wikt)
+        self.assertIn("looks", m2["composed"])
+        self.assertIn("beautiful", m2["composed"])
+        self.assertIsNone(m2["attested"])
+        card2 = ui.meaning_prediction_card(m2)
+        self.assertIn("Unlisted / newly combined form", card2)
+
+        m3 = compose.suggest_merge_meaning("over", "interesting", "phrase", "over interesting", wikt=wikt)
+        self.assertIn("interesting", m3["composed"])
+        self.assertIn("over", m3["composed"])
 
 
 if __name__ == "__main__":
