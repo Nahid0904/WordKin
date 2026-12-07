@@ -428,9 +428,9 @@ def tab_home():
         st.markdown(
             "- **Stress**: the loudest, clearest beat in a word, like *re-**ME**-dy*.\n"
             "- **Starting word**: the base word you begin with (*remedy* -> *remediable*).\n"
-            "- **Word family**: related words sharing a root (*remedial*, *remediation*).\n"
-            "- **Voting**: each relative nudges the new word toward its own stress beat.\n"
-            "- **Evidence**: whether a link comes from Wiktionary/MorphyNet or a spelling pattern."
+            "- **Candidate relatives**: dictionary or spelling-matched words (*remedial*, *remediation*) until verified by a researcher.\n"
+            "- **Voting**: each candidate relative nudges the new word toward its own stress beat.\n"
+            "- **Evidence**: whether a link comes from Wiktionary/MorphyNet/CELEX, researcher verification, or spelling."
         )
 
 
@@ -601,10 +601,10 @@ def tab_family():
     pron_notice(bp)
     new_label = f"{base} + {affix}"
 
-    fam = families.build_family(base, lex, wikt, mode="both", known=pron.has, morphy=morphy, celex=celex)
-    fam.relatives, dropped = discovery.exclude_target(base, fam.relatives, affix)
     vstore = verified.load()
-    fam.relatives, rejected = verified.apply(base, fam.relatives, vstore)
+    fam = families.build_family(base, lex, wikt, mode="both", known=pron.has, morphy=morphy, celex=celex, verified_store=vstore)
+    fam.relatives, dropped = discovery.exclude_target(base, fam.relatives, affix)
+    rejected = [r for (_b, r), rec in vstore.items() if _b == base and rec.get("status") == "rejected"]
 
     actual = discovery.find_derivative(base, affix, lex)
     actual_pron = pron.get(actual) if actual else None
@@ -625,14 +625,25 @@ def tab_family():
 
     with st.expander("Customize voters & syllable count", expanded=False):
         cc1, cc2 = st.columns([3, 1])
-        method = st.radio("Find relatives using", ["Dictionary & spelling", "Dictionary only", "Spelling only"], horizontal=True)
-        mode = {"Dictionary & spelling": "both", "Dictionary only": "wiktionary", "Spelling only": "spelling"}[method]
+        method = st.radio(
+            "Find relatives using",
+            ["All dictionary + spelling", "All dictionary only", "Wiktionary only", "MorphyNet only", "CELEX2 only", "Spelling only"],
+            horizontal=True,
+        )
+        mode = {
+            "All dictionary + spelling": "both",
+            "All dictionary only": "all_dictionary",
+            "Wiktionary only": "wiktionary",
+            "MorphyNet only": "morphynet",
+            "CELEX2 only": "celex",
+            "Spelling only": "spelling",
+        }[method]
         if mode != "both":
-            fam = families.build_family(base, lex, wikt, mode=mode, known=pron.has, morphy=morphy, celex=celex)
+            fam = families.build_family(base, lex, wikt, mode=mode, known=pron.has,
+                                        morphy=morphy, celex=celex, verified_store=vstore)
             fam.relatives, _ = discovery.exclude_target(base, fam.relatives, affix)
-            fam.relatives, rejected = verified.apply(base, fam.relatives, vstore)
         chosen = cc1.multiselect("Relatives included in the vote", fam.relatives,
-                                 default=fam.relatives[:10], key=f"fam_chosen_{base}_{affix}") if fam.relatives else []
+                                 default=fam.relatives[:10], key=f"fam_chosen_{base}_{affix}_{mode}") if fam.relatives else []
         n_new = cc2.number_input("Syllables in new word", min_value=1, max_value=20,
                                  value=min(20, max(1, n_default)), help=how,
                                  key=f"fam_nsyl_{base}_{affix}_{n_default}")
@@ -726,14 +737,17 @@ def tab_family():
 
     if fam.relatives or rejected:
         with st.expander("Researcher review (accept or reject relatives)"):
-            st.caption("Saved decisions are stored in data/verified_relations.csv.")
-            table = pd.DataFrame([{"Word": r, "Evidence": fam.provenance.get(r, ""),
+            st.caption("Saved decisions are stored in data/verified_relations.csv and apply across Build, Compare, and Pattern Finder.")
+            table = pd.DataFrame([{"Word": r,
+                                   "Sources": ", ".join(fam.sources.get(r, [fam.provenance.get(r, "rejected")])),
+                                   "Relation": fam.relationship.get(r, "morphological"),
                                    "Status": verified.status_of(base, r, vstore),
                                    "Note": (vstore.get((base, r)) or {}).get("note", "")}
-                                  for r in fam.relatives + rejected])
+                                  for r in list(dict.fromkeys(fam.relatives + rejected))])
             edited = st.data_editor(table, hide_index=True, key=f"rev_{base}_{affix}",
                                     column_config={"Word": st.column_config.TextColumn(disabled=True),
-                                                   "Evidence": st.column_config.TextColumn(disabled=True),
+                                                   "Sources": st.column_config.TextColumn(disabled=True),
+                                                   "Relation": st.column_config.TextColumn(disabled=True),
                                                    "Status": st.column_config.SelectboxColumn(options=list(verified.STATUSES))})
             who = st.text_input("Your initials", key="reviewer")
             if st.button("Save review", key="save_review") and edited is not None:
@@ -756,11 +770,19 @@ def tab_compare():
     affix = clean_ending(c1.text_input("Ending to test", key="cmp_end", on_change=_on_compare_change,
                                        help="For example able, ive, ion, ity."))
     max_cases = int(c2.number_input("Sample size limit", min_value=20, max_value=2000, value=300))
+    eval_mode = st.radio(
+        "Evaluation mode",
+        ["Exploratory (all candidates, rejected excluded)", "Verified research (accepted relations only)"],
+        horizontal=True,
+        key="cmp_mode",
+    )
+    verified_only = eval_mode.startswith("Verified")
+    vstore = verified.load()
     st.caption("Examples: -able, -ive, -ion, -ity, -al, -ment, -ize, -ous")
     if affix is None:
         md(ui.note("warn", "Check the ending", "Use letters only, for example able."))
         return
-    cmp_key = (affix, lex.source, drop_amb, use_freq, max_cases, use_wikt_scan)
+    cmp_key = (affix, lex.source, drop_amb, use_freq, max_cases, use_wikt_scan, verified_only, len(vstore))
     run_cmp = st.button("Run comparison", type="primary", key="runcmp")
     cmp_store = st.session_state.setdefault("cmp_results", {})
     if run_cmp or cmp_key not in cmp_store:
@@ -774,12 +796,18 @@ def tab_compare():
             wikt=wikt if use_wikt_scan else None,
             morphy=morphy if use_wikt_scan else None,
             celex=celex if use_wikt_scan else None,
+            verified_store=vstore,
+            verified_only=verified_only,
             progress=lambda f, msg: _slot_md(
                 pbar, ui.progress_bar(0.02 + 0.43 * f, f"Scanning -{affix}", msg)
             ),
         )
         _slot_md(pbar, ui.progress_bar(0.46, "Preparing word families...", f"Found {len(rows)} words ending in -{affix}"))
-        cases = compare.rows_to_cases(rows, drop_ambiguous=drop_amb, zipf_fn=freq.zipf if use_freq else None)
+        cases = compare.rows_to_cases(
+            rows, drop_ambiguous=drop_amb,
+            zipf_fn=freq.zipf if use_freq else None,
+            verified_store=vstore,
+        )
         total = len(cases)
         if total > max_cases:
             cases = random.Random(0).sample(cases, max_cases)
@@ -800,14 +828,16 @@ def tab_compare():
         _slot_clear(pbar)
         cmp_store[cmp_key] = {
             "summary": discovery.summarize(rows, drop_amb), "total_cases": total,
-            "used_cases": len(cases), "results": res, "influence": influence, "cases": cases, "fitted": fitted,
+            "used_cases": len(cases), "results": res, "influence": influence,
+            "cases": cases, "fitted": fitted, "oof": res.get("oof_by_case", {}) if res else {},
+            "verified_only": verified_only,
         }
     out = cmp_store[cmp_key]
     sm = out["summary"]
     md(ui.kpi_row([
-        (f"{sm['pairs']:,}", f"Words ending in -{affix}"),
-        (f"{out['used_cases']:,}", "Disagreement cases tested"),
-        (f"{out['results']['n_families']}" if out["results"] else "0", "Distinct word families"),
+        (f"{sm['pairs']:,}", f"Eligible -{affix} words"),
+        (f"{out['used_cases']:,} / {out['total_cases']:,}", "Evaluated / total disagreement cases"),
+        (f"{out['results']['n_families']}" if out["results"] else "0", "Connected family groups"),
     ]))
     res = out["results"]
     if not res:
@@ -820,8 +850,9 @@ def tab_compare():
     if len(ok):
         best = ok.sort_values("cv_loglik", ascending=False).iloc[0]
         base_row = df.iloc[-1]
-        md(ui.verdict(f"Top performer: {best['model']}",
-                      f"{best['cv_accuracy']:.0%} accuracy on unseen word families (vs {base_row['cv_accuracy']:.0%} for copying the starting word)."))
+        md(ui.verdict(f"Top performer ({'verified' if out.get('verified_only') else 'exploratory'}): {best['model']}",
+                      f"{best['cv_accuracy']:.0%} accuracy on held-out family groups "
+                      f"(vs {base_row['cv_accuracy']:.0%} for copying the starting word)."))
 
     plot_df = df.dropna(subset=["cv_accuracy"]).copy()
     if len(plot_df):
@@ -831,7 +862,8 @@ def tab_compare():
         bars = (alt.Chart(plot_df)
                 .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#14A39B")
                 .encode(y=alt.Y("model:N", sort="-x", title=""),
-                        x=alt.X("Accuracy (%):Q", scale=alt.Scale(domain=[0, 100]), title="Accuracy on unseen families (%)"),
+                        x=alt.X("Accuracy (%):Q", scale=alt.Scale(domain=[0, 100]),
+                                title="Accuracy on held-out connected family / root groups (%)"),
                         tooltip=["model", "Accuracy (%)", "Low (%)", "High (%)", "n"]))
         whiskers = (alt.Chart(plot_df)
                     .mark_rule(strokeWidth=2.5, color="#F0A202")
@@ -869,12 +901,15 @@ def tab_compare():
             st.dataframe(pdf.round(3), hide_index=True)
 
     cases = out["cases"]
-    if cases and out["fitted"]:
-        with st.expander("Inspect a single word's predictions"):
+    oof_map = out.get("oof") or {}
+    if cases and (oof_map or out["fitted"]):
+        with st.expander("Inspect a single word's predictions (out-of-fold)"):
             pick = st.selectbox("Word", [c.derivative for c in cases])
             case = next(c for c in cases if c.derivative == pick)
-            rep = counterfactual.case_report(case, FEATURE, out["fitted"])
-            md(ui.note("info", f"{pick}: observed stress on syllable {rep['observed']}", rep["text"]))
+            oof_fit = oof_map.get(case.derivative) or out["fitted"]
+            rep = counterfactual.case_report(case, FEATURE, oof_fit)
+            scope_note = "Out-of-fold models (fitted without this word's family)." if case.derivative in oof_map else "Fitted models."
+            md(ui.note("info", f"{pick}: observed stress on syllable {rep['observed']}", f"{rep['text']} {scope_note}"))
             st.dataframe(pd.DataFrame(rep["rows"]).rename(columns={
                 "theory": "Theory", "predicts": "Predicts syllable", "chance_of_top": "Top probability",
                 "chance_of_observed": "Observed probability", "correct": "Correct?"}).round(3), hide_index=True)
@@ -893,7 +928,15 @@ def tab_discover():
         md(ui.note("info", "Pick or type at least one ending"))
         return
     targets = endings[:10]
-    disc_key = (tuple(targets), lex.source, drop_amb, use_wikt_scan)
+    disc_mode = st.radio(
+        "Evidence mode",
+        ["Exploratory (all candidates, rejected excluded)", "Verified research (accepted relations only)"],
+        horizontal=True,
+        key="disc_mode",
+    )
+    disc_verified_only = disc_mode.startswith("Verified")
+    vstore = verified.load()
+    disc_key = (tuple(targets), lex.source, drop_amb, use_wikt_scan, disc_verified_only, len(vstore))
     run_disc = st.button("Scan endings", type="primary", key="rundisc")
     disc_store = st.session_state.setdefault("disc_results", {})
     if run_disc or disc_key not in disc_store:
@@ -909,18 +952,22 @@ def tab_discover():
                 wikt=wikt if use_wikt_scan else None,
                 morphy=morphy if use_wikt_scan else None,
                 celex=celex if use_wikt_scan else None,
+                verified_store=vstore,
+                verified_only=disc_verified_only,
                 progress=lambda f, msg, idx=i, end=e: _slot_md(
                     pbar, ui.progress_bar((idx + f) / n_end, f"Scanning -{end} ({idx + 1}/{n_end})", msg)
                 ),
             )
             s_ = discovery.summarize(rows, drop_amb)
-            backed = sum(1 for r in rows if r.base_evidence.startswith("wiktionary") or r.base_evidence in ("morphynet", "celex"))
-            summary.append({"Ending": "-" + e, "Words": s_["pairs"], "Evidence-backed": backed,
+            local_backed = sum(1 for r in rows if r.base_evidence != "spelling")
+            summary.append({"Ending": "-" + e, "Words": s_["pairs"],
+                            "Local base backed": local_backed,
+                            "Remote voters backed": f"{s_['remote_backed']}/{s_['remote_total']}" if s_["remote_total"] else "0/0",
                             "Disagreements": s_["split"], "Copies base": s_["local"],
                             "Copies relative": s_["remote"], "Other": s_["neither"]})
             all_rows += [{"Ending": "-" + e, "New word": r.derivative, "Built from": r.base,
-                          "Evidence": r.base_evidence, "Base stress": r.base_value, "New stress": r.derived_value,
-                          "Relatives": ", ".join(f"{w}:{v}" for w, v in r.remote[:6]),
+                          "Base evidence": r.base_evidence, "Base stress": r.base_value, "New stress": r.derived_value,
+                          "Relatives": ", ".join(f"{w}:{v}[{r.remote_src.get(w, 'spelling')}]" for w, v in r.remote[:6]),
                           "Result": {"local": "copies base", "remote": "copies relative",
                                      "neither": "neither", "uninformative": "relatives agree"}[r.outcome],
                           "Unreliable": r.ambiguous} for r in rows]
@@ -958,7 +1005,7 @@ def tab_discover():
             if view.startswith("Only"):
                 df = df[df["Result"] != "relatives agree"]
             if st.checkbox("Only dictionary-backed bases", value=False, key="onlywikt"):
-                df = df[df["Evidence"].str.startswith("wiktionary") | df["Evidence"].isin(["morphynet", "celex"])]
+                df = df[df["Base evidence"] != "spelling"]
             if drop_amb:
                 df = df[~df["Unreliable"]]
             st.dataframe(df.drop(columns=["Unreliable"]), hide_index=True)
@@ -966,25 +1013,21 @@ def tab_discover():
 
 
 # ---------- tab: audio ----------
-def _predict_word_for_speech(word: str):
-    """Return (label, probs_dict, n_syl, top_syl, source_note) for any typed or spoken word."""
+def _reference_word_for_speech(word: str):
+    """Return (word, digits, n_syl, top_syl, source_note) for a dictionary/predicted reference."""
     w = word.strip().lower()
     p = pron.get(w)
     if p:
         d = p.digits
         top = next((i for i, v in enumerate(d, 1) if v == 1), 1)
-        probs = {i: (0.85 if i == top else (0.10 if v == 2 else 0.05 / max(1, len(d) - 1)))
-                 for i, v in enumerate(d, 1)}
-        tot = sum(probs.values())
-        probs = {k: v / tot for k, v in probs.items()}
-        return w, probs, len(d), top, f"{p.source}"
-    return w, {1: 1.0}, 1, 1, "Estimated"
+        return w, d, len(d), top, f"{p.source}"
+    return w, [1], 1, 1, "Estimated"
 
 
 def tab_audio():
     last = st.session_state.get("last_pred")
     md(ui.headline("Speak & Check",
-                   "Record yourself saying any English word. WordKin recognizes what you said, predicts its stress, and compares your voice."))
+                   "Record yourself saying any English word. Audio stays local unless you opt in to speech-to-text recognition."))
 
     mic_col, up_col = st.columns([1, 1], gap="large")
     with mic_col:
@@ -993,6 +1036,12 @@ def tab_audio():
         up = st.file_uploader("Or upload a WAV recording", type=["wav"], key="wavup")
     src = rec or up
 
+    allow_stt = st.checkbox(
+        "Auto-detect spoken word using external speech recognition (sends audio clip to Google Speech API; leave unchecked to keep audio 100% local)",
+        value=False,
+        key="stt_consent",
+    )
+
     st.session_state.setdefault("spk_target", "")
     heard = None
     raw_bytes = None
@@ -1000,52 +1049,60 @@ def tab_audio():
     if src is not None:
         raw_bytes = src.getvalue()
         h = hashlib.sha1(raw_bytes).hexdigest()
-        if st.session_state.get("_last_audio_hash") != h:
-            _slot_md(speech_pbar, ui.progress_bar(0.35, "Listening to your audio...", "Recognizing spoken word"))
-            heard = cached_transcribe(h, raw_bytes)
-            st.session_state["_last_audio_hash"] = h
-            st.session_state["_last_heard"] = heard
-            if heard:
-                st.session_state["_pending_sync_word"] = heard
-                _slot_md(speech_pbar, ui.progress_bar(1.0, f"Recognized \"{heard}\"", "Updating all tabs..."))
-                st.rerun()
-        else:
-            heard = st.session_state.get("_last_heard")
+        if allow_stt:
+            if st.session_state.get("_last_audio_hash") != h:
+                _slot_md(speech_pbar, ui.progress_bar(0.35, "Listening to your audio...", "Recognizing spoken word"))
+                heard = cached_transcribe(h, raw_bytes)
+                st.session_state["_last_audio_hash"] = h
+                st.session_state["_last_heard"] = heard
+                if heard:
+                    st.session_state["_pending_sync_word"] = heard
+                    _slot_md(speech_pbar, ui.progress_bar(1.0, f"Recognized \"{heard}\"", "Updating all tabs..."))
+                    st.rerun()
+            else:
+                heard = st.session_state.get("_last_heard")
     _slot_clear(speech_pbar)
 
     typed_word = st.text_input(
-        "Target word (auto-synced across tabs, or auto-detected from your voice)",
+        "Target word (synced across tabs, or type the word you said)",
         on_change=_on_speech_change,
-        placeholder=(f"Auto-detect from speech (or leave blank to check '{last['label']}')"
-                     if last else "Leave blank to auto-detect from your voice, or type a word"),
+        placeholder=(f"Type a word (or leave blank to check '{last['label']}')"
+                     if last else "Type the word you are saying, e.g. hello or remediable"),
         key="spk_target",
     ).strip().lower()
 
     if heard:
         md(ui.note("ok", f"You said: \"{heard}\"",
-                   "WordKin recognized this word and updated all tabs with accurate predictions."))
+                   "WordKin recognized this word and updated all tabs."))
 
     active_word = typed_word or heard
-    if last and ((not typed_word and not heard) or (active_word == last.get("word"))):
+    use_family_model = bool(last and ((not typed_word and not heard) or (active_word == last.get("word"))))
+    if use_family_model:
         label = last["label"]
         probs = last["probs"]
         n_syl = last["n_new"]
         top_pred = max(probs, key=probs.get)
-        pred_source = "Word family model"
+        ref_digits = None
+        pred_source = "Word-family model prediction"
         relatives = last.get("relatives", [])
     elif active_word:
-        label, probs, n_syl, top_pred, pred_source = _predict_word_for_speech(active_word)
+        label, ref_digits, n_syl, top_pred, pred_source = _reference_word_for_speech(active_word)
+        probs = None
+        pred_source = f"Dictionary / baseline reference ({pred_source})"
         relatives = families.build_family(active_word, lex, wikt, limit=8, mode="both",
                                           known=pron.has, morphy=morphy, celex=celex).relatives
     else:
-        label, probs, n_syl, top_pred, pred_source = "", {}, 0, None, ""
+        label, probs, ref_digits, n_syl, top_pred, pred_source = "", None, None, 0, None, ""
         relatives = []
 
     word_for_syl = active_word or (last.get("word") if last else "") or label
     syl_parts = syllables.syllabify_word(word_for_syl, n_syl) if n_syl else []
 
     if label:
-        md(ui.stress_strip(f"Expected stress for '{word_for_syl}' ({pred_source})", probs, n_syl, top_pred, syllables=syl_parts))
+        if use_family_model and probs is not None:
+            md(ui.stress_strip(f"Expected stress for '{word_for_syl}' ({pred_source})", probs, n_syl, top_pred, syllables=syl_parts))
+        elif ref_digits is not None:
+            md(ui.stress_pattern(ref_digits, f"Reference stress for '{word_for_syl}' ({pred_source})", syllables=syl_parts))
         m_text = first_meaning(active_word) if active_word else None
         if m_text:
             st.caption(f"Meaning: {m_text}")
@@ -1056,8 +1113,8 @@ def tab_audio():
         return
 
     if not label:
-        md(ui.note("warn", "Could not tell which word was spoken",
-                   "Type the word you said in the box above so WordKin can check your syllable stress."))
+        md(ui.note("warn", "No target word selected",
+                   "Type the word you said in the box above (or enable speech recognition) to check your syllable stress."))
         return
 
     audio_pbar = st.empty()
@@ -1076,20 +1133,24 @@ def tab_audio():
     if res.position is None:
         return
 
-    p_model = probs.get(res.position, 0.0)
     matched = (res.position == top_pred)
     det_chunk = syl_parts[res.position - 1].upper() if 1 <= res.position <= len(syl_parts) else f"Syllable {res.position}"
     exp_chunk = syl_parts[top_pred - 1].upper() if top_pred and 1 <= top_pred <= len(syl_parts) else f"Syllable {top_pred}"
+    p_model = probs.get(res.position) if (use_family_model and probs) else None
+    sub_msg = (
+        f"Word-family model gave Syllable {res.position} a {p_model:.0%} probability; detector prominence margin {res.confidence:.1f}."
+        if p_model is not None
+        else f"Acoustic detector prominence margin: {res.confidence:.1f} (experimental pilot detector, not a probability)."
+    )
     md(ui.verdict(
         f"{'Match!' if matched else 'Different stress:'} You stressed Syllable {res.position} \"{det_chunk}\" "
-        f"(Expected: Syllable {top_pred} \"{exp_chunk}\")",
-        f"WordKin gave Syllable {res.position} a {p_model:.0%} chance for '{word_for_syl}' "
-        f"(confidence margin {res.confidence:.1f}).",
+        f"(Reference: Syllable {top_pred} \"{exp_chunk}\")",
+        sub_msg,
     ))
 
     c_left, c_right = st.columns([1, 1], gap="large")
     with c_left:
-        md(ui.stress_strip("Your spoken stress", {res.position: 1.0}, n_syl, res.position, syllables=syl_parts))
+        md(ui.stress_strip("Audio detector prominence (pilot)", {res.position: 1.0}, n_syl, res.position, syllables=syl_parts))
     with c_right:
         sdf = pd.DataFrame(res.syllables).rename(columns={
             "syllable": "Syllable", "energy_db": "Loudness (dB)", "duration_s": "Length (s)", "f0_hz": "Pitch (Hz)"
@@ -1120,13 +1181,17 @@ def tab_audio():
 
     with st.expander("Acoustic measurements & session log"):
         st.dataframe(sdf.round(2), hide_index=True)
-        speaker = st.text_input("Speaker label", "S01", key="spk")
+        speaker = st.text_input("Speaker ID (anonymous)", "S01", key="spk")
+        variety = st.text_input("Speaker variety / dialect (optional)", "", key="spk_var", placeholder="e.g. Indian English, US English")
         known = st.multiselect("Related words known", relatives, key="known")
         if st.button("Save result", key="savelog"):
             st.session_state.setdefault("log", []).append({
-                "speaker": speaker, "word": label, "heard": heard or "", "detected": res.position,
-                "expected": top_pred, "confidence": round(res.confidence, 2),
-                "model_prob": round(p_model, 3), "known_relatives": ";".join(known),
+                "speaker": speaker, "variety": variety, "word": word_for_syl, "heard": heard or "",
+                "stt_consent": bool(allow_stt), "detected": res.position,
+                "reference_or_expected": top_pred, "source": pred_source,
+                "confidence_margin": round(res.confidence, 2),
+                "model_prob": round(p_model, 3) if p_model is not None else None,
+                "known_relatives": ";".join(known),
             })
         log = st.session_state.get("log", [])
         if log:

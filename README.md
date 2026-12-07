@@ -8,9 +8,10 @@ Six tabs (the first, **Start here**, explains the idea in one minute and has a g
 2. **Family and voting**: the word family as a graph; every relative "votes"; live prediction.
 3. **Compare models**: three simplified accounts tested on the same dictionary data.
 4. **Discover patterns**: scan many affixes and list cases where relatives disagree.
-5. **Speak it and check**: record someone saying a new word; the tool detects the stressed syllable
-   (energy, duration, pitch) and compares it with the model's prediction. Needs `streamlit>=1.39`
-   for the microphone button; otherwise upload a 16-bit WAV.
+5. **Speak and check**: record someone saying a new word; the tool detects the stressed syllable
+   (energy, duration, pitch) and compares it with the dictionary reference or model prediction.
+   Needs `streamlit>=1.40` for `st.audio_input`; otherwise upload a 16-bit WAV. External
+   speech-to-text recognition is opt-in only.
 
 Tab 2 also has **Who decides?**: for each relative, its Shapley value (share of the decision), Banzhaf
 value (chance of being the swing voter) and whether deleting it flips the outcome.
@@ -70,8 +71,16 @@ Change the design tokens at the top of `ui.py` to restyle everything.
 
 - **Full candidate space.** Every theory may choose any syllable of the new word, so none is handicapped
   by seeing only the positions its relatives happen to show.
-- **Family-disjoint testing.** Words sharing a root are never split between fitting and scoring, and the
-  margins of error resample whole families, so related words are not counted as independent evidence.
+- **Connected-family cross-validation.** Words linked by dictionary/verified morphology (falling back
+  to orthographic root when unlinked) are kept in the same fold for fitting and scoring, and
+  bootstrap intervals resample whole family groups.
+- **Out-of-fold case reports.** Single-word inspections use models fitted without that word's family.
+- **Verified vs. exploratory modes.** Compare Models and Pattern Finder support both exploratory scans
+  and verified-only runs backed by `data/verified_relations.csv`.
+- **CELEX2 support (optional, LDC licence required).** Place licensed files under
+  `data/celex/english/epw/epw.cd` and `data/celex/english/eml/eml.cd` (do not redistribute raw CELEX data).
+- **Software vs. empirical tests.** The `tests/` suite verifies software behaviour on synthetic and
+  small fixtures; it is not an empirical linguistic validation.
 - **Paired comparison.** Theories are compared on the same held-out words (mean per-word difference with a
   family-bootstrap 95% range). Read "clear difference" from that table, not from overlapping accuracy bars.
 - **Baselines.** "Copy the base" is always reported.
@@ -90,7 +99,8 @@ the families and the constraints.
 - The voting model is a **simplified illustration**. Weights and the markedness rule are placeholders.
   Replace them with the group's constraints and fitted values.
 - Relatives are guessed from spelling unless Wiktionary lists them. Every case needs a linguist's review.
-- Model comparison fits settings on the same data it scores. It is a demo, not a test.
+- Model comparison reports held-out family-grouped cross-validation scores alongside training-set
+  fits; full-data fit accuracy is descriptive only.
 - Wiktionary etymologies can be incomplete or disputed. Wiktionary text is CC BY-SA: credit it.
 - MorphyNet derivational data is CC BY-SA 4.0 (Batsuren et al.).
 

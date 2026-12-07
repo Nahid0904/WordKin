@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from vbx import audio, celex, discovery, families, lexicon, morphynet, online, pronounce, syllables, ui  # noqa: E402
+from vbx import audio, celex, compare, discovery, families, lexicon, model, morphynet, online, pivot, pronounce, syllables, ui, verified  # noqa: E402
 
 
 class TestMorphyNetAndCelex(unittest.TestCase):
@@ -27,15 +27,28 @@ class TestMorphyNetAndCelex(unittest.TestCase):
             fam = families.build_family("remedial", lex, morphy=m)
             self.assertEqual(fam.provenance.get("remedy"), "morphynet")
 
-    def test_celex_optional_parser(self):
+    def test_celex_official_epw_and_eml_nested(self):
         with tempfile.TemporaryDirectory() as d:
             dp = Path(d)
-            (dp / "epw.cd").write_text("1\\remedy\\1\\'re-m@-di\\1\\['re][m@][di]\n", encoding="utf-8")
-            (dp / "eml.cd").write_text("1\\remedial\\1\\1\\1\\1\\1\\1\\1\\1\\remedy+al\n", encoding="utf-8")
+            (dp / "english" / "epw").mkdir(parents=True)
+            (dp / "english" / "eml").mkdir(parents=True)
+            # 9-column EPW layout: IdNum\Word\Cob\IdNumLemma\PronCnt\PronStatus\PhonStrsDISC\PhonCVBr\PhonSylBCLX (+ 2nd pron)
+            (dp / "english" / "epw" / "epw.cd").write_text(
+                "1\\remedy\\100\\10\\1\\P\\'rE-m@-dI\\[CVC][CV][CV]\\['rE][m@][dI]\n"
+                "2\\contest\\50\\20\\2\\P\\'kQn-tEst\\[CVC][CVCC]\\['kQn][tEst]\\P\\k@n-'tEst\\[CVC][CVCC]\\[k@n]['tEst]\n",
+                encoding="utf-8",
+            )
+            (dp / "english" / "eml" / "eml.cd").write_text(
+                "1\\remedial\\10\\C\\2\\1\\0\\0\\0\\0\\remedy+al\n"
+                "2\\remedial\\10\\C\\2\\2\\0\\0\\0\\0\\remed+ial\n",
+                encoding="utf-8",
+            )
             cx = celex.CelexIndex.open_if_exists(dp)
             self.assertIsNotNone(cx)
             self.assertEqual(cx.pron_digits("remedy"), [1, 0, 0])
-            self.assertIn("remedy", cx.bases_of("remedial"))
+            self.assertEqual(cx.pron_digits_all("contest"), [[1, 0], [0, 1]])
+            self.assertEqual(cx.bases_of("remedial"), ["remedy", "al", "remed", "ial"])
+            self.assertEqual(len(cx.analyses_of("remedial")), 2)
 
 
 class TestOOVAndSilentOffline(unittest.TestCase):
@@ -121,6 +134,51 @@ class TestOOVAndSilentOffline(unittest.TestCase):
         self.assertIn("Wiktionary", html)
         g = ui.guide_strip([("Step 1", "Start")])
         self.assertIn("Step 1", g)
+
+    def test_research_integrity_fixes(self):
+        # 1. Source-specific family modes do not bleed across sources + multi-source provenance preserved
+        lex = lexicon.Lexicon({
+            "able": [["EY1", "B", "AH0", "L"]],
+            "ability": [["AH0", "B", "IH1", "L", "AH0", "T", "IY0"]],
+            "remedy": [["R", "EH1", "M", "AH0", "D", "IY0"]],
+            "remedial": [["R", "IH0", "M", "IY1", "D", "IY0", "AH0", "L"]],
+            "remediable": [["R", "IH0", "M", "IY1", "D", "IY0", "AH0", "B", "AH0", "L"]],
+            "ambig": [["AA1", "M", "B", "IH0", "G"], ["AA0", "M", "B", "IH1", "G"]],
+        }, "t")
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "m.tsv"
+            p.write_text("remedy\tremedial\tN\tJ\tal\tsuffix\nremedy\tambig\tN\tN\t0\tsuffix\n", encoding="utf-8")
+            m = morphynet.MorphyNet(p)
+            self.assertEqual(families.build_family("remedy", lex, wikt=None, mode="wiktionary", morphy=m).relatives, [])
+            fam_m = families.build_family("remedy", lex, wikt=None, mode="morphynet", morphy=m)
+            self.assertIn("remedial", fam_m.relatives)
+            # 2. MorphyNet introduces base candidate even if spelling rules did not generate it
+            p2 = Path(d) / "m2.tsv"
+            p2.write_text("able\tability\tJ\tN\tity\tsuffix\n", encoding="utf-8")
+            m2 = morphynet.MorphyNet(p2)
+            self.assertEqual(discovery.choose_base("ability", "ity", lex, morphy=m2), ("able", "morphynet"))
+            # 3. Remote ambiguity check catches ambiguous remote voter 'ambig'
+            rows = discovery.scan_affix(lex, "al", "stress_from_left", morphy=m)
+            rem = [r for r in rows if r.derivative == "remedial"]
+            self.assertTrue(rem and rem[0].ambiguous)
+            # 4. Rejected relation in vstore is excluded from scan_affix & verified_only requires accepted
+            vstore = {("remedy", "remedial"): {"status": "rejected"}}
+            rows_rej = discovery.scan_affix(lex, "al", "stress_from_left", morphy=m, verified_store=vstore)
+            self.assertFalse(any(r.derivative == "remedial" for r in rows_rej))
+            self.assertEqual(discovery.scan_affix(lex, "al", "stress_from_left", morphy=m, verified_store=vstore, verified_only=True), [])
+
+    def test_zero_weight_and_oof_counterfactual(self):
+        rows = [{"model": compare.MODELS["voting"], "w_local": 0.0, "w_remote": 1.0, "w_mark": 0.0, "w_freq": None}]
+        pr_map = compare.params_from_rows(rows)
+        self.assertEqual(pr_map["voting"].w_local, 0.0)
+        cases = [
+            compare.Case(f"d{g}_{j}", 2, [model.Base(f"b{g}_{j}", 1, "local"), model.Base(f"r{g}_{j}", 2, "remote")], 4, f"fam{g}")
+            for g in range(6) for j in range(2)
+        ]
+        agg = pivot.aggregate_influence(cases, "stress_from_left", pr_map["voting"])
+        self.assertEqual(agg["local_share"], 0.0)
+        res = compare.compare_all(cases, "stress_from_left", k=3)
+        self.assertIn("d0_0", res["oof_by_case"])
 
 
 if __name__ == "__main__":

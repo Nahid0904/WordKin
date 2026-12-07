@@ -111,7 +111,10 @@ mod.__getattr__ = lambda name: getattr(st, name)
 sys.modules["streamlit"] = mod
 
 runpy.run_path(str(ROOT / "app.py"), run_name="__main__")
-errors = [x for x in LOG if x[0] == "error"]
+errors = [
+    x for x in LOG
+    if x[0] == "error" or (x[0] == "markdown" and "Something went wrong in this tab" in str(x[1][0]))
+]
 print(f"app ran; {len(LOG)} UI calls; {len(errors)} error messages")
 for e in errors:
     print("  ERROR:", e)

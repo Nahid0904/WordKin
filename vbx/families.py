@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
+from . import verified
 from .lexicon import Lexicon
 
 _SUFFIX_STRIP = re.compile(r"(ation|ition|able|ible|ment|ness|less|ity|ize|ise|ify|ate|ous|ive|al|ic|ly|e|y)$")
@@ -54,15 +56,35 @@ class Family:
     relatives: List[str] = field(default_factory=list)
     method: str = "spelling-based guess"
     notes: List[str] = field(default_factory=list)
-    provenance: Dict[str, str] = field(default_factory=dict)   # relative -> "wiktionary" | "morphynet" | "celex" | "spelling"
+    provenance: Dict[str, str] = field(default_factory=dict)          # primary source label
+    sources: Dict[str, List[str]] = field(default_factory=dict)       # all supporting sources
+    relationship: Dict[str, str] = field(default_factory=dict)        # morphological | related-term | orthographic
+    verification: Dict[str, str] = field(default_factory=dict)        # accepted | unreviewed
 
 
-def build_family(word: str, lex: Lexicon, wikt=None, limit: int = 60, mode: str = "auto",
-                 known: Optional[Callable[[str], bool]] = None, morphy=None, celex=None) -> Family:
-    """Find relatives. mode: auto | both | wiktionary | spelling.
+def build_family(
+    word: str,
+    lex: Lexicon,
+    wikt=None,
+    limit: int = 60,
+    mode: str = "auto",
+    known: Optional[Callable[[str], bool]] = None,
+    morphy=None,
+    celex=None,
+    include_related: bool = True,
+    verified_store: Optional[dict] = None,
+    verified_only: bool = False,
+) -> Family:
+    """Find relatives with explicit source-specific modes and verification support.
 
-    auto: Wiktionary/MorphyNet/CELEX lists when available, else a spelling-based guess.
-    both: curated evidence relatives first, then spelling guesses (more recall, less precision).
+    Modes:
+      - wiktionary: Wiktionary only
+      - morphynet: MorphyNet only
+      - celex: CELEX2 only
+      - all_dictionary / curated: Wiktionary + MorphyNet + CELEX
+      - spelling: orthographic similarity only
+      - auto: dictionary sources when available, else spelling
+      - both: dictionary sources first, then spelling guesses
     """
     word = word.strip().lower()
     fam = Family(word=word)
@@ -73,44 +95,117 @@ def build_family(word: str, lex: Lexicon, wikt=None, limit: int = 60, mode: str 
         if sug:
             fam.notes.append("Did you mean: " + ", ".join(sug) + "?")
         return fam
-    wiki_rel: List[str] = []
-    if wikt is not None and mode != "spelling":
+
+    # Track all supporting sources and relationship kinds per candidate relative
+    cand_sources: Dict[str, List[str]] = defaultdict(list)
+    cand_relkind: Dict[str, str] = {}
+
+    def _add(w: str, src: str, relkind: str) -> None:
+        w = w.strip().lower()
+        if not w or w == word or not known(w):
+            return
+        if src not in cand_sources[w]:
+            cand_sources[w].append(src)
+        if w not in cand_relkind or relkind == "morphological":
+            cand_relkind[w] = relkind
+
+    use_wikt = mode in ("auto", "both", "wiktionary", "all_dictionary", "curated")
+    use_morphy = mode in ("auto", "both", "morphynet", "all_dictionary", "curated")
+    use_celex = mode in ("auto", "both", "celex", "all_dictionary", "curated")
+    use_spell = mode in ("auto", "both", "spelling")
+
+    wiki_order: List[str] = []
+    if wikt is not None and use_wikt:
         try:
             for e in wikt.lookup(word):
-                wiki_rel += list(e.get("derived", [])) + list(e.get("related", []))
+                for r in e.get("derived", []):
+                    if isinstance(r, str):
+                        rw = r.strip().lower()
+                        if rw not in wiki_order:
+                            wiki_order.append(rw)
+                        _add(rw, "wiktionary", "morphological")
+                if include_related:
+                    for r in e.get("related", []):
+                        if isinstance(r, str):
+                            rw = r.strip().lower()
+                            if rw not in wiki_order:
+                                wiki_order.append(rw)
+                            _add(rw, "wiktionary", "related-term")
         except Exception as ex:  # noqa: BLE001
-            fam.notes.append(f"Wiktionary lookup failed ({type(ex).__name__}); used spelling guess.")
-    wiki_rel = [w.lower() for w in dict.fromkeys(wiki_rel) if isinstance(w, str)]
-    wiki_rel = [w for w in wiki_rel if known(w) and w != word]
+            fam.notes.append(f"Wiktionary lookup failed ({type(ex).__name__}).")
 
-    celex_rel: List[str] = []
-    if celex is not None and mode != "spelling":
-        celex_rel = [w for w in celex.bases_of(word) if known(w) and w != word]
+    celex_order: List[str] = []
+    if celex is not None and use_celex:
+        for r in celex.bases_of(word):
+            celex_order.append(r.lower())
+            _add(r, "celex", "morphological")
 
-    morphy_rel: List[str] = []
-    if morphy is not None and mode != "spelling":
-        morphy_rel = [w for w in morphy.relatives(word, limit=limit) if known(w) and w != word]
+    morphy_order: List[str] = []
+    if morphy is not None and use_morphy:
+        for r in morphy.relatives(word, limit=limit):
+            morphy_order.append(r.lower())
+            _add(r, "morphynet", "morphological")
 
-    curated = list(dict.fromkeys(wiki_rel + celex_rel + morphy_rel))
-    spell = orthographic_relatives(word, lex, limit) if mode in ("auto", "both", "spelling") else []
+    # Verified accepted pairs from researcher store can also introduce relatives
+    v_accepted: List[str] = []
+    if verified_store:
+        for (b, r), rec in verified_store.items():
+            if rec.get("status") == "accepted":
+                if b == word and known(r) and r != word:
+                    v_accepted.append(r)
+                    _add(r, "verified", "morphological")
+                elif r == word and known(b) and b != word:
+                    v_accepted.append(b)
+                    _add(b, "verified", "morphological")
 
-    if mode == "wiktionary" or (mode in ("auto", "both") and curated):
-        if mode == "both":
-            fam.relatives = list(dict.fromkeys(curated + spell))[:limit]
-            fam.method = "Wiktionary/MorphyNet lists plus spelling guesses" if morphy_rel else "Wiktionary lists plus spelling guesses"
+    curated_list = [r for r in dict.fromkeys(v_accepted + wiki_order + celex_order + morphy_order) if r in cand_sources]
+    spell_list = orthographic_relatives(word, lex, limit) if use_spell else []
+    for r in spell_list:
+        _add(r, "spelling", "orthographic")
+
+    if mode == "wiktionary":
+        raw_rel = [r for r in curated_list if "wiktionary" in cand_sources[r]]
+        fam.method = "Wiktionary derived/related terms"
+    elif mode == "morphynet":
+        raw_rel = [r for r in curated_list if "morphynet" in cand_sources[r]]
+        fam.method = "MorphyNet derivational relations"
+    elif mode == "celex":
+        raw_rel = [r for r in curated_list if "celex" in cand_sources[r]]
+        fam.method = "CELEX2 morphological parses"
+    elif mode in ("all_dictionary", "curated"):
+        raw_rel = curated_list
+        fam.method = "Dictionary morphology (Wiktionary / MorphyNet / CELEX)"
+    elif mode == "spelling":
+        raw_rel = spell_list
+        fam.method = "spelling-based guess"
+    elif mode == "both":
+        raw_rel = list(dict.fromkeys(curated_list + spell_list))
+        fam.method = "Dictionary morphology plus spelling guesses"
+    else:  # auto
+        if curated_list:
+            raw_rel = curated_list
+            fam.method = "Wiktionary and MorphyNet derived/related terms" if "morphynet" in {
+                s for r in curated_list for s in cand_sources[r]
+            } else "Wiktionary derived and related terms"
         else:
-            fam.relatives = curated[:limit]
-            fam.method = "Wiktionary and MorphyNet derived/related terms" if morphy_rel else "Wiktionary derived and related terms"
-    else:
-        fam.relatives = spell
-        if wikt is not None and mode == "auto":
-            fam.notes.append("No curated relatives found for this word; used a spelling guess.")
+            raw_rel = spell_list
+            if wikt is not None:
+                fam.notes.append("No curated relatives found for this word; used a spelling guess.")
 
-    wset, cset, mset = set(wiki_rel), set(celex_rel), set(morphy_rel)
-    fam.provenance = {
-        r: ("wiktionary" if r in wset else ("celex" if r in cset else ("morphynet" if r in mset else "spelling")))
-        for r in fam.relatives
-    }
+    # Apply researcher verification store
+    if verified_store:
+        raw_rel, _rejected = verified.apply(word, raw_rel, verified_store)
+        if verified_only:
+            raw_rel = [r for r in raw_rel if verified.status_of(word, r, verified_store) == "accepted"]
+
+    fam.relatives = raw_rel[:limit]
+    for r in fam.relatives:
+        srcs = list(cand_sources[r])
+        fam.sources[r] = srcs
+        fam.provenance[r] = srcs[0] if srcs else "spelling"
+        fam.relationship[r] = cand_relkind.get(r, "orthographic")
+        fam.verification[r] = verified.status_of(word, r, verified_store) if verified_store else "unreviewed"
+
     if not fam.relatives:
         fam.notes.append("No relatives found in the dictionary; prediction uses the starting word and sound-pattern preference.")
     return fam

@@ -6,12 +6,12 @@ These are NOT the published models. They are:
   markedness   : only the markedness rule decides (no lexical influence)
 plus a trivial baseline: "the new word copies its base".
 
-Evaluation (the parts that guard against over-optimistic numbers):
-  * cases from the same word family (same root) are never split between training and testing
+Evaluation guards:
+  * cases from the same connected lexical family (or orthographic root fallback) are never split
   * confidence intervals resample whole families, not single words
   * models are compared on the SAME held-out cases (paired differences with a family bootstrap)
-  * every model sees the same full candidate space (every syllable), so none is handicapped
-Settings are fitted by a pattern search on log-likelihood. Small samples give wide intervals.
+  * every model sees the same full candidate space (every syllable)
+  * out-of-fold parameters are returned per case so inspections never evaluate in-sample fits
 """
 from __future__ import annotations
 
@@ -41,15 +41,63 @@ class Case:
     actual: int
     bases: List[Base]
     n_new: int
-    group: str = ""          # word family (shared root); never split across train and test
+    group: str = ""          # connected family group; never split across train and test
 
     def __post_init__(self):
         if not self.group:
             self.group = self.derivative
 
 
-def rows_to_cases(rows: List[Row], only_split: bool = True, drop_ambiguous: bool = True,
-                  zipf_fn: Optional[Callable[[str], Optional[float]]] = None) -> List[Case]:
+def _build_family_groups(rows: List[Row], verified_store: Optional[dict] = None) -> Dict[str, str]:
+    """Union-Find connected components across dictionary/verified morphological links."""
+    parent: Dict[str, str] = {}
+
+    def find(x: str) -> str:
+        while parent.get(x, x) != x:
+            parent[x] = parent.get(parent[x], parent[x])
+            x = parent[x]
+        return x
+
+    def union(a: str, b: str) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            if ra < rb:
+                parent[rb] = ra
+            else:
+                parent[ra] = rb
+
+    for r in rows:
+        parent.setdefault(r.derivative, r.derivative)
+        parent.setdefault(r.base, r.base)
+        if r.base_evidence != "spelling":
+            union(r.derivative, r.base)
+        for w, _v in r.remote:
+            if r.remote_src.get(w, "spelling") != "spelling":
+                parent.setdefault(w, w)
+                union(r.base, w)
+    if verified_store:
+        for (b, rel), rec in verified_store.items():
+            if rec.get("status") == "accepted":
+                parent.setdefault(b, b)
+                parent.setdefault(rel, rel)
+                union(b, rel)
+
+    out: Dict[str, str] = {}
+    for r in rows:
+        comp = find(r.base)
+        # If isolated (only linked to self or spelling), fall back to stem_root
+        out[r.derivative] = comp if comp != r.base or r.base_evidence != "spelling" else f"ortho:{stem_root(r.base)}"
+    return out
+
+
+def rows_to_cases(
+    rows: List[Row],
+    only_split: bool = True,
+    drop_ambiguous: bool = True,
+    zipf_fn: Optional[Callable[[str], Optional[float]]] = None,
+    verified_store: Optional[dict] = None,
+) -> List[Case]:
+    groups = _build_family_groups(rows, verified_store=verified_store)
     cases = []
     z = zipf_fn or (lambda w: None)
     for r in rows:
@@ -59,7 +107,7 @@ def rows_to_cases(rows: List[Row], only_split: bool = True, drop_ambiguous: bool
             continue
         bases = [Base(r.base, r.base_value, "local", z(r.base))] + \
                 [Base(w, v, "remote", z(w)) for w, v in r.remote]
-        cases.append(Case(r.derivative, r.derived_value, bases, r.n_new, stem_root(r.base)))
+        cases.append(Case(r.derivative, r.derived_value, bases, r.n_new, groups.get(r.derivative, stem_root(r.base))))
     return cases
 
 
@@ -86,7 +134,7 @@ def make_params(model: str, vec: Dict[str, float], base: Params) -> Params:
 
 
 def params_from_rows(rows: Sequence[Dict[str, object]], base: Optional[Params] = None) -> Dict[str, Params]:
-    """Rebuild each theory's fitted Params from compare_all rows (for the case report)."""
+    """Rebuild each theory's fitted Params from compare_all rows."""
     base = base or Params()
     out = {}
     for key, label in MODELS.items():
@@ -98,16 +146,18 @@ def params_from_rows(rows: Sequence[Dict[str, object]], base: Optional[Params] =
 
 
 def fit(cases: Sequence[Case], feature: str, model: str, base: Optional[Params] = None,
-        l2: float = 0.01, free_extra: Sequence[str] = ()) -> Dict[str, object]:
-    """Pattern search (coordinate moves, shrinking step) from several starting points."""
+        l2: float = 1e-4, free_extra: Sequence[str] = ()) -> Dict[str, object]:
+    """Pattern search on mean negative log-likelihood with sample-size-invariant L2 penalty."""
     base = base or Params()
     names = list(FREE[model]) + [x for x in free_extra if x not in FREE[model]]
     if not cases:
         return {**{k: getattr(make_params(model, {}, base), k) for k in names}, "loglik": float("nan")}
 
+    n_cases = max(1, len(cases))
+
     def obj(vec):
         ev = evaluate(cases, feature, make_params(model, vec, base))
-        return -ev["loglik"] + l2 * sum(v * v for v in vec.values())
+        return (-ev["loglik"] / n_cases) + l2 * sum(v * v for v in vec.values())
 
     starts = [{"w_local": 1.0, "w_remote": 0.6, "w_mark": 1.0, "w_freq": 0.0},
               {"w_local": 1.0, "w_remote": 0.0, "w_mark": 0.0, "w_freq": 0.0},
@@ -186,32 +236,41 @@ def _folds(cases: Sequence[Case], k: int, seed: int):
     return folds, len(keys)
 
 
-def cross_validate(cases: Sequence[Case], feature: str, model: str, k: int = 5, seed: int = 0,
-                   base: Optional[Params] = None, free_extra: Sequence[str] = (),
-                   progress: Optional[Callable[[int, int], None]] = None) -> Dict[str, object]:
-    """Family-disjoint k-fold cross-validation. Results are aligned with the input order."""
+def cross_validate(
+    cases: Sequence[Case],
+    feature: str,
+    model: str,
+    k: int = 5,
+    seed: int = 0,
+    base: Optional[Params] = None,
+    free_extra: Sequence[str] = (),
+    progress: Optional[Callable[[int, int], None]] = None,
+) -> Dict[str, object]:
+    """Family-disjoint k-fold cross-validation. Returns per-case out-of-fold params too."""
     cases = list(cases)
     nan = float("nan")
     if len({c.group for c in cases}) < 4:
         return {"n": len(cases), "cv_accuracy": nan, "cv_loglik": nan, "ci": (nan, nan), "hits": [],
-                "lls": [], "groups": [c.group for c in cases], "note": "fewer than 4 word families"}
+                "lls": [], "groups": [c.group for c in cases], "oof_params": [],
+                "note": "fewer than 4 word families"}
     folds, n_groups = _folds(cases, k, seed)
     base = base or Params()
     hits = [0] * len(cases)
     lls = [0.0] * len(cases)
+    oof_params: List[Optional[Params]] = [None] * len(cases)
     for f, test_idx in enumerate(folds):
         train = [cases[i] for g, idx in enumerate(folds) if g != f for i in idx]
         fitted = fit(train, feature, model, base, free_extra=free_extra)
         p = make_params(model, {n: fitted[n] for n in FREE[model] + list(free_extra) if n in fitted}, base)
         ev = evaluate([cases[i] for i in test_idx], feature, p)
         for i, h, l in zip(test_idx, ev["hits"], ev["lls"]):
-            hits[i], lls[i] = h, l
+            hits[i], lls[i], oof_params[i] = h, l, p
         if progress:
             progress(f + 1, len(folds))
     groups = [c.group for c in cases]
     return {"n": len(cases), "cv_accuracy": sum(hits) / len(hits), "cv_loglik": sum(lls),
             "ci": bootstrap_ci(hits, groups, seed=seed), "hits": hits, "lls": lls, "groups": groups,
-            "note": f"{len(folds)}-fold, {n_groups} word families kept intact"}
+            "oof_params": oof_params, "note": f"{len(folds)}-fold, {n_groups} family groups kept intact"}
 
 
 def baseline_copy_base(cases: Sequence[Case]) -> Dict[str, object]:
@@ -221,9 +280,15 @@ def baseline_copy_base(cases: Sequence[Case]) -> Dict[str, object]:
             "ci": bootstrap_ci(hits, groups), "hits": hits}
 
 
-def compare_all(cases: Sequence[Case], feature: str, k: int = 5, seed: int = 0,
-                base: Optional[Params] = None, use_freq: bool = False,
-                progress: Optional[Callable[[float, str], None]] = None) -> Dict[str, object]:
+def compare_all(
+    cases: Sequence[Case],
+    feature: str,
+    k: int = 5,
+    seed: int = 0,
+    base: Optional[Params] = None,
+    use_freq: bool = False,
+    progress: Optional[Callable[[float, str], None]] = None,
+) -> Dict[str, object]:
     extra = ["w_freq"] if use_freq else []
     rows, per_case = [], {}
     cv_info = {}
@@ -256,5 +321,14 @@ def compare_all(cases: Sequence[Case], feature: str, k: int = 5, seed: int = 0,
         if ca["lls"] and cb["lls"]:
             d = paired_difference(ca["lls"], cb["lls"], ca["groups"])
             paired.append({"a": MODELS[a], "b": MODELS[bkey], **d})
+    oof_by_case: Dict[str, Dict[str, Params]] = {}
+    for i, c in enumerate(cases):
+        m_map: Dict[str, Params] = {}
+        for key in MODELS:
+            oof_list = per_case[key].get("oof_params") or []
+            if i < len(oof_list) and oof_list[i] is not None:
+                m_map[key] = oof_list[i]
+        if m_map:
+            oof_by_case[c.derivative] = m_map
     return {"rows": rows, "paired": paired, "note": cv_info.get("note", ""),
-            "n_families": len({c.group for c in cases})}
+            "n_families": len({c.group for c in cases}), "oof_by_case": oof_by_case}

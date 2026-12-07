@@ -1,12 +1,9 @@
-"""Case report: what each competing account predicts for ONE observed word.
+"""Out-of-fold predictive case report: what each competing account predicts for ONE observed word.
 
-For a derived word whose relatives disagree, this lines up the observed stress against
-  - local-base account      (only the starting word votes)
-  - pseudo-cyclic account   (all relatives vote)
-  - markedness-only account (relatives ignored)
-and reports the evidence ratio between the first two. It describes how well each simplified
-account fits this word. It does not by itself prove a pseudo-cyclic analysis: that needs
-verified relatives and the group's own constraints.
+For a derived word whose relatives disagree, this compares the out-of-fold predictive
+probabilities across simplified accounts and reports the predictive probability ratio
+between all-relatives voting and local-base-only. It is not a Bayes factor or proof of
+pseudo-cyclicity: that requires verified families and the group's full constraints.
 """
 from __future__ import annotations
 
@@ -37,11 +34,11 @@ def case_report(case: Case, feature: str, fitted: Dict[str, Params]) -> dict:
     if ratio is None:
         text = "Not enough fitted theories to compare."
     elif ratio >= 3:
-        text = (f"The observed stress (syllable {case.actual}) is {ratio:.1f} times more likely if all relatives "
-                "vote than if only the starting word counts. This word favours remote influence.")
+        text = (f"Predictive probability ratio: {ratio:.1f}x higher for Syllable {case.actual} under "
+                "remote-relative voting than under local-base-only (descriptive comparison, not a Bayes factor).")
     elif ratio <= 1 / 3:
-        text = (f"The observed stress (syllable {case.actual}) is {1 / ratio:.1f} times more likely if only the "
-                "starting word counts. This word favours the local base.")
+        text = (f"Predictive probability ratio: {1 / ratio:.1f}x higher for Syllable {case.actual} under "
+                "local-base-only than under remote-relative voting (descriptive comparison, not a Bayes factor).")
     else:
         text = "This word does not clearly favour either account."
     return {"observed": case.actual, "local_value": local_val, "remote_values": remote_vals,

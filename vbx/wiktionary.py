@@ -5,6 +5,7 @@ scripts/build_wikt_index.py once. Wiktionary text is CC BY-SA: credit it.
 """
 from __future__ import annotations
 
+import datetime
 import gzip
 import json
 import sqlite3
@@ -98,7 +99,13 @@ def build_index(jsonl_path: Path, db_path: Path, lang_code: str = "en",
     con = sqlite3.connect(tmp)
     con.execute("""CREATE TABLE entries(key TEXT, word TEXT, pos TEXT, etymology TEXT,
                    templates TEXT, derived TEXT, related TEXT, gloss TEXT, senses TEXT,
-                   detail TEXT, ipa TEXT)""")
+                   detail TEXT, ipa TEXT, etym_num INTEGER, etym_links TEXT)""")
+    con.execute("""CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)""")
+    con.executemany("INSERT INTO meta VALUES (?,?)", [
+        ("built_utc", datetime.datetime.now(datetime.timezone.utc).isoformat()),
+        ("lang_code", lang_code),
+        ("source_name", jsonl_path.name),
+    ])
     stats = {"lines": 0, "kept": 0, "bad": 0}
     batch = []
     opener = gzip.open if jsonl_path.suffix == ".gz" else open
@@ -117,18 +124,20 @@ def build_index(jsonl_path: Path, db_path: Path, lang_code: str = "en",
                               json.dumps(_words(o.get("derived"))),
                               json.dumps(_words(o.get("related"))),
                               meanings[0] if meanings else None, json.dumps(meanings),
-                              json.dumps(details), json.dumps(_ipa_list(o.get("sounds")))))
+                              json.dumps(details), json.dumps(_ipa_list(o.get("sounds"))),
+                              o.get("etymology_number"),
+                              json.dumps(o.get("etymology_links") or [])))
                 stats["kept"] += 1
             except Exception:  # noqa: BLE001
                 stats["bad"] += 1
                 continue
             if len(batch) >= 5000:
-                con.executemany("INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?)", batch)
+                con.executemany("INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", batch)
                 batch.clear()
                 if progress:
                     progress(stats["lines"])
     if batch:
-        con.executemany("INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?)", batch)
+        con.executemany("INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", batch)
     con.execute("CREATE INDEX idx_key ON entries(key)")
     con.commit()
     con.close()
@@ -142,6 +151,7 @@ class WiktIndex:
         self.con = sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True, check_same_thread=False)
         cols = {r[1] for r in self.con.execute("PRAGMA table_info(entries)")}
         self.has_senses, self.has_detail, self.has_ipa = "senses" in cols, "detail" in cols, "ipa" in cols
+        self.has_etym_meta = "etym_num" in cols and "etym_links" in cols
 
     @classmethod
     def open_if_exists(cls, db_path: Path) -> Optional["WiktIndex"]:
@@ -152,7 +162,10 @@ class WiktIndex:
 
     def lookup(self, word: str) -> List[dict]:
         cols = ["word", "pos", "etymology", "templates", "derived", "related", "gloss"]
-        cols += [c for c, ok in (("senses", self.has_senses), ("detail", self.has_detail), ("ipa", self.has_ipa)) if ok]
+        cols += [c for c, ok in (
+            ("senses", self.has_senses), ("detail", self.has_detail), ("ipa", self.has_ipa),
+            ("etym_num", self.has_etym_meta), ("etym_links", self.has_etym_meta),
+        ) if ok]
         rows = self.con.execute(f"SELECT {','.join(cols)} FROM entries WHERE key=?", (word.strip().lower(),)).fetchall()
 
         def load(x):
@@ -169,7 +182,8 @@ class WiktIndex:
             out.append({"word": d["word"], "pos": d["pos"], "etymology": d["etymology"],
                         "templates": load(d["templates"]), "derived": load(d["derived"]),
                         "related": load(d["related"]), "gloss": d["gloss"], "senses": senses,
-                        "detail": load(d.get("detail")), "ipa": load(d.get("ipa"))})
+                        "detail": load(d.get("detail")), "ipa": load(d.get("ipa")),
+                        "etym_num": d.get("etym_num"), "etym_links": load(d.get("etym_links"))})
         return out
 
     def first_gloss(self, word: str) -> Optional[str]:

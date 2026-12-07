@@ -1,11 +1,12 @@
 """Scan a lexicon for derived words and the relatives that could influence them."""
 from __future__ import annotations
 
+import random
 import re
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import families
+from . import families, verified
 from .lexicon import Lexicon
 
 
@@ -19,16 +20,15 @@ class Row:
     remote: List[Tuple[str, int]] = field(default_factory=list)  # (word, value)
     split: bool = False        # some remote relative disagrees with the local base
     outcome: str = ""          # local / remote / neither / uninformative
-    ambiguous: bool = False    # base or derivative has pronunciations that disagree
-    base_evidence: str = ""    # wiktionary-affix | wiktionary-text | spelling
-    remote_src: Dict[str, str] = field(default_factory=dict)   # relative -> wiktionary | spelling
+    ambiguous: bool = False    # any voting word (base, derivative, or remote) has conflicting stress
+    base_evidence: str = ""    # verified | wiktionary-affix | wiktionary-text | celex | morphynet | spelling
+    remote_src: Dict[str, str] = field(default_factory=dict)          # relative -> primary source
+    remote_sources: Dict[str, List[str]] = field(default_factory=dict) # relative -> all sources
+    remote_verified: Dict[str, str] = field(default_factory=dict)      # relative -> accepted | unreviewed
 
 
 def base_candidates(derivative: str, affix: str) -> List[str]:
-    """Spelling-based GUESSES at the base, in no particular order of truth.
-
-    Candidates only. `choose_base` decides among them using evidence.
-    """
+    """Spelling-based GUESSES at the base, in no particular order of truth."""
     if not derivative.endswith(affix):
         return []
     stem = derivative[: -len(affix)]
@@ -96,43 +96,75 @@ def _distance(a: str, b: str) -> int:
     return prev[-1]
 
 
-def choose_base(derivative: str, affix: str, lex: Lexicon, wikt=None, morphy=None, celex=None) -> Optional[Tuple[str, str]]:
-    """Pick the most likely base and say what the choice rests on.
+def choose_base(
+    derivative: str,
+    affix: str,
+    lex: Lexicon,
+    wikt=None,
+    morphy=None,
+    celex=None,
+    verified_store: Optional[dict] = None,
+    verified_only: bool = False,
+) -> Optional[Tuple[str, str]]:
+    """Pick the most likely base, allowing external morphology sources to introduce candidates."""
+    derivative = derivative.lower().strip()
+    spell_cands = [c for c in base_candidates(derivative, affix) if c in lex and c != derivative]
 
-    Evidence labels: wiktionary-affix, wiktionary-text, celex, morphynet, spelling.
-    """
-    cands = [c for c in base_candidates(derivative, affix) if c in lex and c != derivative]
-    if not cands:
+    def _allowed(b: str) -> bool:
+        if b not in lex or b == derivative:
+            return False
+        if verified_store and verified.status_of(b, derivative, verified_store) == "rejected":
+            return False
+        return True
+
+    # 0. Explicitly accepted researcher verification
+    if verified_store:
+        for (b, rel), rec in verified_store.items():
+            if rel == derivative and rec.get("status") == "accepted" and b in lex and b != derivative:
+                return b, "verified"
+    if verified_only:
         return None
+
+    # 1. Wiktionary affix templates and etymology text (introduces or confirms)
     if wikt is not None:
         try:
             from .wiktionary import parse_etymology
-            parts, text = set(), ""
+            parts_list, text = [], ""
             for e in wikt.lookup(derivative):
                 info = parse_etymology(e)
-                parts |= {p["text"].strip("-").lower() for p in info["parts"] if p["text"]}
+                for p in info["parts"]:
+                    pt = p["text"].strip("-").lower()
+                    if pt and not p["text"].startswith("-") and pt not in parts_list:
+                        parts_list.append(pt)
                 text += " " + info["text"].lower()
-            for c in cands:
-                if c in parts:
+            for c in parts_list:
+                if _allowed(c) and c != affix:
                     return c, "wiktionary-affix"
-            for c in cands:
-                if re.search(rf"\b{re.escape(c)}\b", text):
+            for c in spell_cands:
+                if _allowed(c) and re.search(rf"\b{re.escape(c)}\b", text):
                     return c, "wiktionary-text"
         except Exception:  # noqa: BLE001
             pass
+
+    # 2. CELEX2 morphological parses (introduces or confirms)
     if celex is not None:
-        cb = set(celex.bases_of(derivative))
-        for c in cands:
-            if c in cb:
+        for c in celex.bases_of(derivative):
+            if _allowed(c) and c != affix:
                 return c, "celex"
+
+    # 3. MorphyNet derivational parents (introduces or confirms)
     if morphy is not None:
-        mb = set(morphy.bases_of(derivative, affix))
-        for c in cands:
-            if c in mb:
+        for c in morphy.bases_of(derivative, affix):
+            if _allowed(c) and c != affix:
                 return c, "morphynet"
+
+    # 4. Spelling fallback (filtered against rejections)
+    valid_spell = [c for c in spell_cands if _allowed(c)]
+    if not valid_spell:
+        return None
     stem = derivative[: -len(affix)]
-    best = min(range(len(cands)), key=lambda i: (_distance(stem, cands[i]), i))
-    return cands[best], "spelling"
+    best = min(range(len(valid_spell)), key=lambda i: (_distance(stem, valid_spell[i]), i))
+    return valid_spell[best], "spelling"
 
 
 def exclude_target(base: str, relatives, affix: str):
@@ -143,8 +175,21 @@ def exclude_target(base: str, relatives, affix: str):
     return kept, dropped
 
 
-def scan_affix(lex: Lexicon, affix: str, feature: str, max_rows: int = 5000, wikt=None, morphy=None, celex=None,
-               progress: Optional[Callable[[float, str], None]] = None) -> List[Row]:
+def scan_affix(
+    lex: Lexicon,
+    affix: str,
+    feature: str,
+    max_rows: Optional[int] = None,
+    wikt=None,
+    morphy=None,
+    celex=None,
+    verified_store: Optional[dict] = None,
+    verified_only: bool = False,
+    include_related: bool = False,
+    seed: int = 0,
+    progress: Optional[Callable[[float, str], None]] = None,
+) -> List[Row]:
+    """Scan all matching derivatives in the lexicon without alphabetical truncation bias."""
     affix = affix.lower().strip()
     if not affix:
         raise ValueError("Affix is empty.")
@@ -152,21 +197,31 @@ def scan_affix(lex: Lexicon, affix: str, feature: str, max_rows: int = 5000, wik
     words = sorted(lex.entries)
     total = max(1, len(words))
     step = max(250, total // 40)
+    fam_mode = "all_dictionary" if verified_only else ("both" if (wikt or morphy or celex) else "spelling")
+
     for idx, d in enumerate(words):
         if progress and idx % step == 0:
             progress(idx / total, f"Scanning -{affix} ({len(rows)} matches)")
         if not d.endswith(affix) or d == affix:
             continue
-        chosen = choose_base(d, affix, lex, wikt, morphy=morphy, celex=celex)
+        chosen = choose_base(
+            d, affix, lex, wikt=wikt, morphy=morphy, celex=celex,
+            verified_store=verified_store, verified_only=verified_only,
+        )
         if chosen is None:
             continue
         base, evidence = chosen
         bv, dv, n_new = lex.feature(base, feature), lex.feature(d, feature), lex.n_syl(d)
         if bv is None or dv is None or n_new is None:
             continue
-        fam = families.build_family(base, lex, wikt, limit=40, mode="both" if (wikt or morphy or celex) else "spelling",
-                                    morphy=morphy, celex=celex)
-        remote, src = [], {}
+        fam = families.build_family(
+            base, lex, wikt, limit=40, mode=fam_mode,
+            morphy=morphy, celex=celex,
+            include_related=include_related,
+            verified_store=verified_store,
+            verified_only=verified_only,
+        )
+        remote, src, srcs_all, ver_map = [], {}, {}, {}
         for r in fam.relatives:
             if r in (d, base):
                 continue
@@ -174,6 +229,8 @@ def scan_affix(lex: Lexicon, affix: str, feature: str, max_rows: int = 5000, wik
             if rv is not None:
                 remote.append((r, rv))
                 src[r] = fam.provenance.get(r, "spelling")
+                srcs_all[r] = fam.sources.get(r, [src[r]])
+                ver_map[r] = fam.verification.get(r, "unreviewed")
         split = any(v != bv for _, v in remote)
         if not split:
             outcome = "uninformative"
@@ -183,18 +240,33 @@ def scan_affix(lex: Lexicon, affix: str, feature: str, max_rows: int = 5000, wik
             outcome = "remote"
         else:
             outcome = "neither"
-        amb = len(lex.feature_set(base, feature)) > 1 or len(lex.feature_set(d, feature)) > 1
-        rows.append(Row(d, base, bv, dv, n_new, remote, split, outcome, amb, evidence, src))
-        if len(rows) >= max_rows:
-            break
+        # Check stress ambiguity across base, derivative, AND every remote voter
+        amb = any(len(lex.feature_set(w, feature)) > 1 for w in [base, d] + [r for r, _ in remote])
+        rows.append(Row(d, base, bv, dv, n_new, remote, split, outcome, amb, evidence, src, srcs_all, ver_map))
+
+    if max_rows is not None and len(rows) > max_rows:
+        rows = random.Random(seed).sample(rows, max_rows)
+
     if progress:
         progress(1.0, f"Scanned -{affix} ({len(rows)} matches)")
     return rows
 
 
 def summarize(rows: List[Row], drop_ambiguous: bool = False) -> Dict[str, int]:
-    out = {"pairs": len(rows), "split": 0, "local": 0, "remote": 0, "neither": 0,
-           "ambiguous": sum(r.ambiguous for r in rows)}
+    remote_backed = 0
+    remote_total = 0
+    for r in rows:
+        if drop_ambiguous and r.ambiguous:
+            continue
+        for w, _v in r.remote:
+            remote_total += 1
+            if r.remote_src.get(w, "spelling") != "spelling":
+                remote_backed += 1
+    out = {
+        "pairs": len(rows), "split": 0, "local": 0, "remote": 0, "neither": 0,
+        "ambiguous": sum(r.ambiguous for r in rows),
+        "remote_backed": remote_backed, "remote_total": remote_total,
+    }
     for r in rows:
         if drop_ambiguous and r.ambiguous:
             continue
@@ -217,10 +289,7 @@ def estimate_added_syllables(affix: str) -> int:
 
 
 def discover_endings(lex: Lexicon, min_count: int = 25, kmin: int = 2, kmax: int = 6, top: int = 60):
-    """Endings that turn many dictionary words into other dictionary words.
-
-    Returns [(ending, count, example_word, example_base)] sorted by count.
-    """
+    """Endings that turn many dictionary words into other dictionary words."""
     counts: Dict[str, int] = {}
     example: Dict[str, Tuple[str, str]] = {}
     for w in lex.entries:
