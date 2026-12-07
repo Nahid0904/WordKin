@@ -361,8 +361,8 @@ def feature_cards(items: Sequence[tuple]) -> str:
 
 
 def word_equation(base: str, affix: str, combined: str, syl_parts: Optional[Sequence[str]] = None,
-                  stress_idx: Optional[int] = None) -> str:
-    """Visual equation: base + -affix = combined (with split syllables and stressed highlight)."""
+                  stress_idx: Optional[int] = None, prefix: str = "", second_word: str = "") -> str:
+    """Visual equation: [prefix- +] base [+ -affix | + word2] = combined (with stressed highlight)."""
     pills = ""
     if syl_parts:
         items = []
@@ -372,11 +372,17 @@ def word_equation(base: str, affix: str, combined: str, syl_parts: Optional[Sequ
             txt = s.upper() if hit else s
             items.append(f'<span class="{cls}"><span>{esc(txt)}</span><small>syl {i}</small></span>')
         pills = "".join(items)
+    tokens = []
+    if prefix:
+        tokens.append(f'<span class="eq-aff">{esc(prefix)}-</span><span class="eq-op">+</span>')
+    tokens.append(f'<span class="eq-part">{esc(base)}</span>')
+    if second_word:
+        tokens.append(f'<span class="eq-op">+</span><span class="eq-part">{esc(second_word)}</span>')
+    elif affix:
+        tokens.append(f'<span class="eq-op">+</span><span class="eq-aff">-{esc(affix)}</span>')
     return (
         f'<div class="vbx-eq">'
-        f'<span class="eq-part">{esc(base)}</span>'
-        f'<span class="eq-op">+</span>'
-        f'<span class="eq-aff">-{esc(affix)}</span>'
+        f'{"".join(tokens)}'
         f'<span class="eq-op">=</span>'
         f'<div class="vbx-eq-res eq-res"><span class="eq-word">{esc(combined)}</span>{pills}</div>'
         f'</div>'

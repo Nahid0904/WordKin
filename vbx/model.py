@@ -218,3 +218,23 @@ def load_fitted_params(affix: Optional[str] = None,
         "dataset": data.get("dataset", "CMU + Wiktionary + MorphyNet"),
     }
     return params, meta
+
+
+def load_model_accuracies(path: Optional[Path] = None) -> Dict[str, object]:
+    """Load pooled cross-validated model accuracies from fitted_params.json."""
+    p = path or FITTED_PARAMS_PATH
+    if not p.exists():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        g = data.get("global", {})
+        if not isinstance(g, dict) or not g.get("all_models"):
+            return {}
+        return {
+            "n": g.get("n"),
+            "n_families": g.get("n_families"),
+            "dataset": data.get("dataset", "CMU + Wiktionary + MorphyNet"),
+            "models": list(g.get("all_models", [])),
+        }
+    except Exception:  # noqa: BLE001
+        return {}

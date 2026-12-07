@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from vbx import compare, discovery, model
+from vbx import compare, compose, discovery, lexicon, model, ui, wiktionary, config
 
 
 class TestConstraintsAndFittedParams(unittest.TestCase):
@@ -132,6 +132,95 @@ class TestConcordanceAndCompareFreeParams(unittest.TestCase):
             compare.FREE["markedness"],
             ["w_mark", "w_nonfinal", "w_left_lapse"],
         )
+
+
+class _StubWikt:
+    def __init__(self, entries):
+        self._e = entries
+
+    def lookup(self, w):
+        return self._e.get(w.lower(), [])
+
+
+class _StubPron:
+    def __init__(self, feats, syls):
+        self._f = feats
+        self._s = syls
+
+    def feature(self, w, name):
+        return self._f.get(w)
+
+    def get(self, w):
+        if w not in self._s:
+            return None
+        n = self._s[w]
+        pos = self._f.get(w, 1)
+        d = [1 if i == pos else 0 for i in range(1, n + 1)]
+        return type("P", (), {"digits": d, "reliable": True, "source": "stub"})()
+
+
+class TestComposeAndHomeAccuracies(unittest.TestCase):
+    def test_load_model_accuracies_returns_all_four_models(self):
+        info = model.load_model_accuracies()
+        self.assertGreater(info.get("n", 0), 0)
+        names = [m["model"] for m in info["models"]]
+        self.assertIn("Voting Bases (all relatives vote)", names)
+        self.assertIn("Local base only", names)
+        self.assertIn("Markedness only", names)
+        self.assertIn("Baseline: copy the base", names)
+
+    def test_prefix_cleaning_syllables_and_split(self):
+        self.assertEqual(compose.clean_part("un-"), "un")
+        self.assertEqual(compose.clean_part(""), "")
+        self.assertIsNone(compose.clean_part("bad123"))
+        self.assertEqual(compose.part_syllables("un", is_prefix=True), 1)
+        self.assertEqual(compose.part_syllables("over", is_prefix=True), 2)
+        parts = compose.split_prefixed_syllables("un", "predictable", 5)
+        self.assertEqual(parts[0], "un")
+        self.assertEqual(len(parts), 5)
+
+    def test_merge_two_words_compound_vs_phrase_stress(self):
+        wikt = _StubWikt({
+            "sun": [{"pos": "noun", "senses": ["star"]}],
+            "flower": [{"pos": "noun", "senses": ["bloom"]}],
+            "beautiful": [{"pos": "adj", "senses": ["pretty", "lovely"]}],
+            "looks": [{"pos": "noun", "senses": ["appearance"]}],
+            "over": [{"pos": "adv", "senses": ["excessively"]}],
+            "interesting": [{"pos": "adj", "senses": ["engaging"]}],
+        })
+        lex = lexicon.Lexicon({"sunflower": [["S", "AH1", "N", "F", "L", "AW2", "ER0"]]}, "stub")
+        k_sf, _ = compose.classify_merge("sun", "flower", lex, wikt=wikt)
+        k_bl, _ = compose.classify_merge("beautiful", "looks", lex, wikt=wikt)
+        k_oi, _ = compose.classify_merge("over", "interesting", lex, wikt=wikt)
+        self.assertEqual(k_sf, "compound")
+        self.assertEqual(k_bl, "phrase")
+        self.assertEqual(k_oi, "phrase")
+
+        pron = _StubPron(
+            {"sun": 1, "flower": 1, "beautiful": 1, "looks": 1, "over": 1, "interesting": 1},
+            {"sun": 1, "flower": 2, "beautiful": 3, "looks": 1, "over": 2, "interesting": 3},
+        )
+        par_c, _ = compose.load_compound_params("compound")
+        par_p, _ = compose.load_compound_params("phrase")
+
+        # sun + flower -> compound: syllable 1 ("SUN") wins
+        b_sf, n_sf = compose.build_merge_voters("sun", "flower", 1, 1, 2, 1, [], [], pron, "stress_from_left", lambda w: None)
+        self.assertEqual(model.predict(b_sf, n_sf, "stress_from_left", par_c).top, 1)
+
+        # beautiful + looks -> phrase: syllable 4 ("LOOKS") wins
+        b_bl, n_bl = compose.build_merge_voters("beautiful", "looks", 3, 1, 1, 1, [], [], pron, "stress_from_left", lambda w: None)
+        self.assertEqual(model.predict(b_bl, n_bl, "stress_from_left", par_p).top, 4)
+
+        # over + interesting -> phrase: syllable 3 ("IN") wins
+        b_oi, n_oi = compose.build_merge_voters("over", "interesting", 2, 1, 3, 1, [], [], pron, "stress_from_left", lambda w: None)
+        self.assertEqual(model.predict(b_oi, n_oi, "stress_from_left", par_p).top, 3)
+
+    def test_word_equation_prefix_and_merge(self):
+        eq_pre = ui.word_equation("predict", "able", "unpredictable", prefix="un")
+        self.assertIn("un-", eq_pre)
+        self.assertIn("-able", eq_pre)
+        eq_merge = ui.word_equation("over", "", "overinteresting", second_word="interesting")
+        self.assertIn("interesting", eq_merge)
 
 
 if __name__ == "__main__":

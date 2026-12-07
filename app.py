@@ -13,7 +13,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from vbx import (audio, celex as celex_mod, compare, config, counterfactual, discovery, families, freq,
+from vbx import (audio, celex as celex_mod, compare, compose, config, counterfactual, discovery, families, freq,
                  meanings, model, morphynet, online, phonology, pivot, syllables, ui, verified, wiktionary)
 from vbx.lexicon import load_lexicon
 from vbx.pronounce import Pronouncer
@@ -247,7 +247,7 @@ def _combined_word(base: str, affix: str) -> str:
 
 def _sync_from_word(word: str, origin_tab: str) -> None:
     w = (word or "").strip().lower()
-    if not w or not w.replace("-", "").replace("'", "").isalpha():
+    if not w or not w.replace("-", "").replace("'", "").replace(" ", "").isalpha():
         return
     dec = discovery.decompose_word(w, lex, ALL_AFFIXES, wikt=wikt, morphy=morphy, celex=celex)
     if dec:
@@ -272,14 +272,28 @@ def _on_lookup_change() -> None:
 
 
 def _on_family_change() -> None:
+    mode = st.session_state.get("fam_build_mode", "Prefix + Base + Suffix")
+    if mode.startswith("Merge"):
+        w1 = (st.session_state.get("fam_w1", "") or "").strip().lower()
+        w2 = (st.session_state.get("fam_w2", "") or "").strip().lower()
+        if w1 and w2:
+            solid = f"{w1}{w2}"
+            in_lex = solid in lex
+            target = solid if in_lex else f"{w1} {w2}"
+            st.session_state["lookup"] = target if in_lex else w2
+            st.session_state["spk_target"] = target
+            st.session_state["synced_word"] = target
+        return
+    pre = compose.clean_part(st.session_state.get("fam_pre", "")) or ""
     b = st.session_state.get("fam_base", "").strip().lower()
-    a = clean_ending(st.session_state.get("fam_end", "")) or "able"
-    target = _combined_word(b, a)
-    if target:
-        st.session_state["lookup"] = target
-        st.session_state["spk_target"] = target
-        st.session_state["synced_word"] = target
-    st.session_state["cmp_end"] = a
+    a = compose.clean_part(st.session_state.get("fam_end", "")) or ""
+    if b:
+        surf, _, _, _ = compose.combine_affixed_surface(pre, b, a, lex, pron)
+        st.session_state["lookup"] = surf
+        st.session_state["spk_target"] = surf
+        st.session_state["synced_word"] = surf
+    if a:
+        st.session_state["cmp_end"] = a
 
 
 def _on_compare_change() -> None:
@@ -389,10 +403,29 @@ def tab_home():
 
     md(ui.feature_cards([
         ("01 · Explore", "Word Explorer", "Visualize syllable stress as a rhythm curve, break words into parts, and map their relatives."),
-        ("02 · Build", "Build a Word", "Combine any word and ending — real or invented — and watch related words vote on its stress."),
+        ("02 · Build", "Build a Word", "Combine prefixes, bases, suffixes, or merge two words together and watch families vote."),
         ("03 · Compare", "Compare Models", "Explore interactive charts showing when English copies the base word vs. its cousins."),
         ("04 · Speak", "Speak & Check", "Say any word into your microphone to transcribe it, detect your stressed syllable, and verify."),
     ]))
+
+    acc_info = model.load_model_accuracies()
+    if acc_info.get("models"):
+        short_names = {
+            "Voting Bases (all relatives vote)": "Voting Bases (all relatives)",
+            "Local base only": "Local base only",
+            "Markedness only": "Markedness only",
+            "Baseline: copy the base": "Baseline (copy base)",
+        }
+        st.markdown("#### Model Accuracy (Held-out Cross-Validation)")
+        md(ui.kpi_row([
+            (f"{m['cv_accuracy']:.1%}" if m.get("cv_accuracy") is not None else "n/a",
+             short_names.get(m["model"], m["model"]))
+            for m in acc_info["models"]
+        ]))
+        st.caption(
+            f"Measured on {acc_info.get('n', 0):,} dictionary-concordance disagreement cases across "
+            f"{acc_info.get('n_families', 0):,} connected families ({acc_info.get('dataset', 'CMU + Wiktionary + MorphyNet')})."
+        )
 
     st.divider()
     md(ui.guide_strip([
@@ -599,128 +632,41 @@ def tab_lookup():
 
 
 # ---------- tab: family ----------
-def tab_family():
-    default = next((w for w in ("remedy", "predict", "admire", "illustrate") if pron.has(w)),
-                   next(iter(sorted(lex.entries))))
-    st.session_state.setdefault("fam_base", default)
-    st.session_state.setdefault("fam_end", "able")
-    md(ui.headline("Build & Predict a New Word",
-                   "Combine any starting word and ending (real or invented) to see how its family shapes the stress."))
+def _prompt_manual_pron(word: str, key_suffix: str) -> None:
+    md(ui.note("warn", f"Help us pronounce '{word}'",
+               "Enter its syllable count and stressed beat below so WordKin can pronounce it accurately."))
+    sug = lex.suggest(word)
+    if sug:
+        st.caption("Did you mean: " + ", ".join(sug))
+    m1, m2, m3 = st.columns([1, 1, 1])
+    mn = m1.number_input("Syllables", min_value=1, max_value=12, value=2, key=f"man_n_{key_suffix}")
+    ms = m2.number_input("Stressed syllable", min_value=1, max_value=12, value=1, key=f"man_s_{key_suffix}")
+    if m3.button("Use this", key=f"man_use_{key_suffix}"):
+        if ms > mn:
+            md(ui.note("warn", "Check the numbers", "The stressed syllable cannot exceed total syllables."))
+        else:
+            st.session_state.setdefault("manual_pron", {})[word] = (int(mn), int(ms))
+            st.rerun()
 
-    c1, c2 = st.columns(2)
-    base = c1.text_input("Starting word", key="fam_base", on_change=_on_family_change,
-                         placeholder="e.g. remedy, google, coffee").strip().lower()
-    affix = clean_ending(c2.text_input("Ending", key="fam_end", on_change=_on_family_change,
-                                       help="For example: able, ive, ion, ity, ment, ize"))
-    st.caption("Examples: remedy + able · predict + able · admire + able · illustrate + ive · google + able   |   "
-               "Common endings: -able, -ive, -ion, -ity, -al, -ment, -ize, -ous")
-    if not base:
-        return
-    if affix is None:
-        md(ui.note("warn", "Check the ending", "Use letters only (up to 12), for example: able."))
-        return
 
-    bp = pron.get(base)
-    if bp is None:
-        md(ui.note("warn", f"Help us pronounce '{base}'",
-                   "Enter its syllable count and stressed beat below so WordKin can predict the new word."))
-        sug = lex.suggest(base)
-        if sug:
-            st.caption("Did you mean: " + ", ".join(sug))
-        m1, m2, m3 = st.columns([1, 1, 1])
-        mn = m1.number_input("Syllables", min_value=1, max_value=12, value=2, key="man_n")
-        ms = m2.number_input("Stressed syllable", min_value=1, max_value=12, value=1, key="man_s")
-        if m3.button("Use this", key="man_use"):
-            if ms > mn:
-                md(ui.note("warn", "Check the numbers", "The stressed syllable cannot exceed total syllables."))
-            else:
-                st.session_state.setdefault("manual_pron", {})[base] = (int(mn), int(ms))
-                st.rerun()
-        return
-
-    pron_notice(bp)
-    new_label = f"{base} + {affix}"
-
-    vstore = verified.load()
-    fam = families.build_family(base, lex, wikt, mode="auto", known=pron.has, morphy=morphy, celex=celex, verified_store=vstore)
-    fam.relatives, dropped = discovery.exclude_target(base, fam.relatives, affix)
-    rejected = [r for (_b, r), rec in vstore.items() if _b == base and rec.get("status") == "rejected"]
-
-    actual = discovery.find_derivative(base, affix, lex)
-    actual_pron = pron.get(actual) if actual else None
-    if actual is None:
-        for cand in discovery.spell_forms(base, affix):
-            cp = pron.get(cand)
-            if cp and cp.reliable and cp.source != "Entered by you":
-                actual, actual_pron = cand, cp
-                break
-
-    combined_word = actual or _combined_word(base, affix)
-    est = syllables.quick_estimate_added(lex, base, affix)
-    if actual and actual_pron:
-        n_default = len(actual_pron.digits)
-        how = f"Real word '{actual}' has {n_default} syllables ({actual_pron.source})."
-    else:
-        n_default, how = (len(bp.digits) + est.added), est.how
-
-    fitted_p, fitted_meta = model.load_fitted_params(affix)
-    with st.expander("Customize voters & syllable count", expanded=False):
-        cc1, cc2 = st.columns([3, 1])
-        method = st.radio(
-            "Find relatives using",
-            ["Dictionary when available (auto)", "All dictionary + spelling", "All dictionary only", "Wiktionary only", "MorphyNet only", "CELEX2 only", "Spelling only"],
-            horizontal=True,
-        )
-        mode = {
-            "Dictionary when available (auto)": "auto",
-            "All dictionary + spelling": "both",
-            "All dictionary only": "all_dictionary",
-            "Wiktionary only": "wiktionary",
-            "MorphyNet only": "morphynet",
-            "CELEX2 only": "celex",
-            "Spelling only": "spelling",
-        }[method]
-        if mode != "auto":
-            fam = families.build_family(base, lex, wikt, mode=mode, known=pron.has,
-                                        morphy=morphy, celex=celex, verified_store=vstore)
-            fam.relatives, _ = discovery.exclude_target(base, fam.relatives, affix)
-        chosen = cc1.multiselect("Relatives included in the vote", fam.relatives,
-                                 default=fam.relatives[:10], key=f"fam_chosen_{base}_{affix}_{mode}") if fam.relatives else []
-        n_new = cc2.number_input("Syllables in new word", min_value=1, max_value=20,
-                                 value=min(20, max(1, n_default)), help=how,
-                                 key=f"fam_nsyl_{base}_{affix}_{n_default}")
-        st.caption(f"{how} Family evidence: {fam.method}.")
-        s1, s2, s3, s4 = st.columns(4)
-        s5, s6 = st.columns([1, 1])
-        params = model.Params(
-            w_local=s1.slider("Starting word weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_local, 2))), 0.05, key=f"wl_{affix}"),
-            w_remote=s2.slider("Relative weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_remote, 2))), 0.05, key=f"wr_{affix}"),
-            w_mark=s3.slider("Right-edge lapse weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_mark, 2))), 0.05, key=f"wm_{affix}"),
-            lapse=int(s4.number_input("Max unstressed gap", min_value=1, max_value=6, value=int(fitted_p.lapse), key=f"lap_{affix}")),
-            w_nonfinal=s5.slider("Nonfinality weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_nonfinal, 2))), 0.05, key=f"wnf_{affix}"),
-            w_left_lapse=s6.slider("Pre-tonic lapse weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_left_lapse, 2))), 0.05, key=f"wll_{affix}"),
-        )
-        if fitted_meta.get("n_cases") and fitted_meta.get("cv_accuracy") is not None:
-            st.caption(f"Default weights calibrated on corpus ({fitted_meta.get('scope')}; n={fitted_meta['n_cases']:,}, held-out CV {fitted_meta['cv_accuracy']:.0%}).")
-        if use_freq:
-            params.w_freq = st.slider("Common-word boost", 0.0, 3.0, float(min(3.0, round(fitted_p.w_freq or 0.5, 2))), 0.05, key=f"wf_{affix}")
-
-    bases = build_bases(base, chosen)
-    try:
-        pred = model.predict(bases, int(n_new), FEATURE, params)
-    except ValueError as e:
-        md(ui.note("warn", "Cannot predict yet", str(e)))
-        return
-
+def _render_family_prediction(
+    *, new_label: str, combined_word: str, syl_parts: list[str], pred: model.Prediction,
+    bases: list[model.Base], n_new: int, params: model.Params,
+    eq_base: str, eq_affix: str = "", eq_prefix: str = "", eq_second_word: str = "",
+    actual=None, actual_pron=None, dropped=(), fam=None,
+    vstore=None, review_base: str = "", review_ending: str = "", review_key: str = "rev",
+    meaning_words=(), rejected=(),
+) -> None:
     st.session_state["last_pred"] = {
         "label": new_label, "word": combined_word,
         "probs": dict(pred.probs), "n_new": int(n_new),
         "feature": FEATURE, "relatives": [b.word for b in bases if b.kind == "remote"],
+        "syl_parts": list(syl_parts),
     }
 
-    syl_parts = syllables.syllabify_word(combined_word, int(n_new))
     top_chunk = syl_parts[pred.top - 1] if 1 <= pred.top <= len(syl_parts) else f"Syl {pred.top}"
-    md(ui.word_equation(base, affix, combined_word, syl_parts, pred.top))
+    md(ui.word_equation(eq_base, eq_affix, combined_word, syl_parts, pred.top,
+                        prefix=eq_prefix, second_word=eq_second_word))
     md(ui.verdict(f"{combined_word}: Most likely stress on Syllable {pred.top} \"{top_chunk.upper()}\" ({pred.probs[pred.top]:.0%} confidence)",
                   reason_text(pred, pred.top)))
     v_col, s_col = st.columns([3, 2], gap="large")
@@ -771,7 +717,7 @@ def tab_family():
 
     with st.expander("What do these words mean?"):
         rows = []
-        for w in [base] + list(chosen):
+        for w in meaning_words:
             m = first_meaning(w)
             if m is None and use_wordnet:
                 wn_s = meanings.wordnet_senses(w, limit=1)
@@ -782,25 +728,280 @@ def tab_family():
             rows.append({"Word": w, "Meaning": m or "not available"})
         st.table(pd.DataFrame(rows))
 
-    if fam.relatives or rejected:
+    if fam is not None and (fam.relatives or rejected):
         with st.expander("Researcher review (accept or reject relatives)"):
             st.caption("Saved decisions are stored in data/verified_relations.csv and apply across Build, Compare, and Pattern Finder.")
             table = pd.DataFrame([{"Word": r,
                                    "Sources": ", ".join(fam.sources.get(r, [fam.provenance.get(r, "rejected")])),
                                    "Relation": fam.relationship.get(r, "morphological"),
-                                   "Status": verified.status_of(base, r, vstore),
-                                   "Note": (vstore.get((base, r)) or {}).get("note", "")}
-                                  for r in list(dict.fromkeys(fam.relatives + rejected))])
-            edited = st.data_editor(table, hide_index=True, key=f"rev_{base}_{affix}",
+                                   "Status": verified.status_of(review_base, r, vstore),
+                                   "Note": (vstore.get((review_base, r)) or {}).get("note", "")}
+                                  for r in list(dict.fromkeys(fam.relatives + list(rejected)))])
+            edited = st.data_editor(table, hide_index=True, key=review_key,
                                     column_config={"Word": st.column_config.TextColumn(disabled=True),
                                                    "Sources": st.column_config.TextColumn(disabled=True),
                                                    "Relation": st.column_config.TextColumn(disabled=True),
                                                    "Status": st.column_config.SelectboxColumn(options=list(verified.STATUSES))})
             who = st.text_input("Your initials", key="reviewer")
             if st.button("Save review", key="save_review") and edited is not None:
-                n_saved = verified.save([{"base": base, "relative": r["Word"], "ending": affix, "status": r["Status"],
-                                          "note": r["Note"], "reviewer": who} for _, r in edited.iterrows()])
+                n_saved = verified.save([{"base": review_base, "relative": r["Word"], "ending": review_ending,
+                                          "status": r["Status"], "note": r["Note"], "reviewer": who}
+                                         for _, r in edited.iterrows()])
                 md(ui.note("ok", "Review saved", f"{n_saved} reviewed relationships saved."))
+
+
+def _tab_family_merge():
+    st.session_state.setdefault("fam_w1", "over")
+    st.session_state.setdefault("fam_w2", "interesting")
+    c1, c2 = st.columns(2)
+    w1 = c1.text_input("First word", key="fam_w1", on_change=_on_family_change,
+                       placeholder="e.g. over, beautiful, sun, note").strip().lower()
+    w2 = c2.text_input("Second word", key="fam_w2", on_change=_on_family_change,
+                       placeholder="e.g. interesting, looks, flower, book").strip().lower()
+    st.caption("Examples: over + interesting · beautiful + looks · sun + flower · note + book · black + bird")
+    if not w1 or not w2:
+        md(ui.note("info", "Enter two words", "Type both words to merge and predict stress."))
+        return
+    p1 = pron.get(w1)
+    if p1 is None:
+        _prompt_manual_pron(w1, f"m1_{w1}")
+        return
+    p2 = pron.get(w2)
+    if p2 is None:
+        _prompt_manual_pron(w2, f"m2_{w2}")
+        return
+    pron_notice(p1)
+    pron_notice(p2)
+
+    n1 = len(p1.digits)
+    s1 = phonology.FEATURES[FEATURE](p1.phones)
+    n2 = len(p2.digits)
+    s2 = phonology.FEATURES[FEATURE](p2.phones)
+
+    auto_kind, auto_reason = compose.classify_merge(w1, w2, lex, wikt=wikt)
+    rel_choice = st.radio(
+        "Merge stress pattern",
+        ["Auto (from dictionary & parts of speech)",
+         "Lexical compound (left word leads · e.g. sunflower)",
+         "Modifier + Head phrase (right head leads · e.g. beautiful looks, over interesting)"],
+        horizontal=True,
+        key="fam_merge_rel",
+    )
+    rel_kind = auto_kind if rel_choice.startswith("Auto") else ("compound" if rel_choice.startswith("Lexical") else "phrase")
+    if rel_choice.startswith("Auto"):
+        st.caption(auto_reason)
+
+    solid = f"{w1}{w2}"
+    actual_pron = pron.get(solid) if ((solid in lex) or (wikt and wikt.lookup(solid))) else None
+    actual = solid if (actual_pron and actual_pron.reliable) else None
+    if rel_kind == "compound" or actual:
+        combined_word = actual or solid
+    else:
+        join_fmt = st.radio("Display style", ["Spaced (phrase)", "Merged (one word)", "Hyphenated"],
+                            horizontal=True, key="fam_merge_fmt")
+        combined_word = f"{w1} {w2}" if join_fmt.startswith("Spaced") else (f"{w1}-{w2}" if join_fmt.startswith("Hyphenated") else solid)
+
+    vstore = verified.load()
+    fam1 = families.build_family(w1, lex, wikt, limit=6, mode="auto", known=pron.has, morphy=morphy, celex=celex, verified_store=vstore)
+    fam2 = families.build_family(w2, lex, wikt, limit=6, mode="auto", known=pron.has, morphy=morphy, celex=celex, verified_store=vstore)
+    r1_clean = [r for r in fam1.relatives if r not in (w1, w2, solid)]
+    r2_clean = [r for r in fam2.relatives if r not in (w1, w2, solid)]
+
+    fitted_p, comp_meta = compose.load_compound_params(rel_kind)
+    chosen1, chosen2 = r1_clean[:4], r2_clean[:4]
+    n_def = len(actual_pron.digits) if actual_pron else (n1 + n2)
+    with st.expander("Customize voters & syllable count", expanded=False):
+        cc1, cc2 = st.columns([3, 1])
+        chosen1 = cc1.multiselect(f"Relatives of '{w1}' (left)", r1_clean, default=r1_clean[:4], key=f"m_c1_{w1}_{w2}") if r1_clean else []
+        chosen2 = cc1.multiselect(f"Relatives of '{w2}' (right)", r2_clean, default=r2_clean[:4], key=f"m_c2_{w1}_{w2}") if r2_clean else []
+        n_new = cc2.number_input("Total syllables", min_value=2, max_value=24, value=min(24, max(2, n_def)), key=f"m_ns_{w1}_{w2}_{n_def}")
+        s1c, s2c, s3c, s4c = st.columns(4)
+        s5c, s6c = st.columns([1, 1])
+        params = model.Params(
+            w_local=s1c.slider(f"'{w1}' (left) weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_local, 2))), 0.05, key=f"m_wl_{rel_kind}"),
+            w_remote=s2c.slider(f"'{w2}' (right) weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_remote, 2))), 0.05, key=f"m_wr_{rel_kind}"),
+            w_mark=s3c.slider("Right-edge lapse weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_mark, 2))), 0.05, key=f"m_wm_{rel_kind}"),
+            lapse=int(s4c.number_input("Max unstressed gap", min_value=1, max_value=6, value=int(fitted_p.lapse), key=f"m_lap_{rel_kind}")),
+            w_nonfinal=s5c.slider("Nonfinality weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_nonfinal, 2))), 0.05, key=f"m_wnf_{rel_kind}"),
+            w_left_lapse=s6c.slider("Pre-tonic lapse weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_left_lapse, 2))), 0.05, key=f"m_wll_{rel_kind}"),
+        )
+        if comp_meta.get("n_cases") and comp_meta.get("cv_accuracy") is not None:
+            st.caption(f"Compound calibration: n={comp_meta['n_cases']:,} CMU+Wiktionary noun compounds (left-stress rate {comp_meta['left_stress_rate']:.1%}, CV {comp_meta['cv_accuracy']:.0%}).")
+
+    bases, _ = compose.build_merge_voters(w1, w2, n1, s1, n2, s2, chosen1, chosen2, pron, FEATURE, zf)
+    try:
+        pred = model.predict(bases, int(n_new), FEATURE, params)
+    except ValueError as e:
+        md(ui.note("warn", "Cannot predict yet", str(e)))
+        return
+
+    if actual_pron and len(actual_pron.digits) == int(n_new):
+        syl_parts = syllables.syllabify_word(combined_word, int(n_new))
+    elif int(n_new) == n1 + n2:
+        syl_parts = syllables.syllabify_word(w1, n1) + syllables.syllabify_word(w2, n2)
+    else:
+        syl_parts = syllables.syllabify_word(solid, int(n_new))
+
+    _render_family_prediction(
+        new_label=f"{w1} + {w2}", combined_word=combined_word, syl_parts=syl_parts, pred=pred,
+        bases=bases, n_new=int(n_new), params=params, eq_base=w1, eq_second_word=w2,
+        actual=actual, actual_pron=actual_pron, meaning_words=[w1, w2] + chosen1[:3] + chosen2[:3],
+    )
+
+
+def tab_family():
+    default = next((w for w in ("remedy", "predict", "admire", "illustrate") if pron.has(w)),
+                   next(iter(sorted(lex.entries))))
+    st.session_state.setdefault("fam_pre", "")
+    st.session_state.setdefault("fam_base", default)
+    st.session_state.setdefault("fam_end", "able")
+    md(ui.headline("Build & Predict a New Word",
+                   "Attach prefixes, suffixes, or merge any two words together to see how English word families shape stress."))
+
+    build_mode = st.radio(
+        "Word building mode",
+        ["Prefix + Base + Suffix", "Merge two words (Compound / Phrase)"],
+        horizontal=True,
+        key="fam_build_mode",
+    )
+    if build_mode.startswith("Merge"):
+        _tab_family_merge()
+        return
+
+    cp, cb, cs = st.columns([1, 1.4, 1])
+    prefix = compose.clean_part(cp.text_input("Prefix (optional)", key="fam_pre", on_change=_on_family_change,
+                                            placeholder="e.g. un, re, over, pre"))
+    base = cb.text_input("Starting word (base)", key="fam_base", on_change=_on_family_change,
+                         placeholder="e.g. remedy, predict, interesting").strip().lower()
+    affix = compose.clean_part(cs.text_input("Ending / suffix (optional)", key="fam_end", on_change=_on_family_change,
+                                             placeholder="e.g. able, ive, ion, ity"))
+    st.caption("Examples: remedy + able · un + predict + able · over + interesting · dis + agree + ment · google + able")
+    if prefix is None:
+        md(ui.note("warn", "Check the prefix", "Use letters only (up to 18), for example: un, re, over."))
+        return
+    if not base:
+        return
+    if affix is None:
+        md(ui.note("warn", "Check the ending", "Use letters only (up to 18), for example: able, ive, ion."))
+        return
+    if not prefix and not affix:
+        md(ui.note("info", "Add a prefix or suffix", "Type a prefix (e.g. un, over) and/or a suffix (e.g. able, ive), or switch to 'Merge two words' above."))
+
+    bp = pron.get(base)
+    if bp is None:
+        _prompt_manual_pron(base, base)
+        return
+
+    pron_notice(bp)
+    vstore = verified.load()
+    fam = families.build_family(base, lex, wikt, mode="auto", known=pron.has, morphy=morphy, celex=celex, verified_store=vstore)
+    if affix:
+        fam.relatives, dropped = discovery.exclude_target(base, fam.relatives, affix)
+    else:
+        dropped = []
+    if prefix:
+        fam.relatives = [r for r in fam.relatives if r != f"{prefix}{base}" and not r.startswith(f"{prefix}{base}")]
+    rejected = [r for (_b, r), rec in vstore.items() if _b == base and rec.get("status") == "rejected"]
+
+    combined_word, stem_surface, actual, actual_pron = compose.combine_affixed_surface(prefix, base, affix, lex, pron)
+    n_pre = compose.part_syllables(prefix, pron=pron, is_prefix=True) if prefix else 0
+    if affix:
+        stem_act = discovery.find_derivative(base, affix, lex)
+        stem_pron = pron.get(stem_act) if stem_act else None
+        est = syllables.quick_estimate_added(lex, base, affix)
+        n_stem_def = len(stem_pron.digits) if (stem_act and stem_pron) else (len(bp.digits) + est.added)
+        how = (f"Stem '{stem_act}' has {n_stem_def} syllables ({stem_pron.source})." if (stem_act and stem_pron) else est.how)
+    else:
+        n_stem_def = len(bp.digits)
+        how = f"Base '{base}' has {n_stem_def} syllables ({bp.source})."
+
+    if actual and actual_pron:
+        n_default = len(actual_pron.digits)
+        how = f"Real word '{actual}' has {n_default} syllables ({actual_pron.source})."
+    else:
+        n_default = n_pre + n_stem_def
+        if prefix:
+            how = f"{n_pre} syllable(s) in '{prefix}-' + {n_stem_def} in '{stem_surface}'. {how}"
+
+    pre_rate, _, pre_note = compose.prefix_empirical_prior(prefix, base, lex, wikt=wikt) if prefix else (0.0, 0, "")
+    if pre_note:
+        st.caption(pre_note)
+
+    fitted_p, fitted_meta = model.load_fitted_params(affix or None)
+    with st.expander("Customize voters & syllable count", expanded=False):
+        cc1, cc2 = st.columns([3, 1])
+        method = st.radio(
+            "Find relatives using",
+            ["Dictionary when available (auto)", "All dictionary + spelling", "All dictionary only", "Wiktionary only", "MorphyNet only", "CELEX2 only", "Spelling only"],
+            horizontal=True,
+        )
+        mode = {
+            "Dictionary when available (auto)": "auto",
+            "All dictionary + spelling": "both",
+            "All dictionary only": "all_dictionary",
+            "Wiktionary only": "wiktionary",
+            "MorphyNet only": "morphynet",
+            "CELEX2 only": "celex",
+            "Spelling only": "spelling",
+        }[method]
+        if mode != "auto":
+            fam = families.build_family(base, lex, wikt, mode=mode, known=pron.has,
+                                        morphy=morphy, celex=celex, verified_store=vstore)
+            if affix:
+                fam.relatives, _ = discovery.exclude_target(base, fam.relatives, affix)
+        chosen = cc1.multiselect("Relatives included in the vote", fam.relatives,
+                                 default=fam.relatives[:10], key=f"fam_chosen_{prefix}_{base}_{affix}_{mode}") if fam.relatives else []
+        n_new = cc2.number_input("Syllables in new word", min_value=1, max_value=24,
+                                 value=min(24, max(1, n_default)), help=how,
+                                 key=f"fam_nsyl_{prefix}_{base}_{affix}_{n_default}")
+        st.caption(f"{how} Family evidence: {fam.method}.")
+        s1, s2, s3, s4 = st.columns(4)
+        s5, s6 = st.columns([1, 1])
+        pk = f"{prefix}_{affix}"
+        params = model.Params(
+            w_local=s1.slider("Starting word weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_local, 2))), 0.05, key=f"wl_{pk}"),
+            w_remote=s2.slider("Relative weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_remote, 2))), 0.05, key=f"wr_{pk}"),
+            w_mark=s3.slider("Right-edge lapse weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_mark, 2))), 0.05, key=f"wm_{pk}"),
+            lapse=int(s4.number_input("Max unstressed gap", min_value=1, max_value=6, value=int(fitted_p.lapse), key=f"lap_{pk}")),
+            w_nonfinal=s5.slider("Nonfinality weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_nonfinal, 2))), 0.05, key=f"wnf_{pk}"),
+            w_left_lapse=s6.slider("Pre-tonic lapse weight", 0.0, 10.0, float(min(10.0, round(fitted_p.w_left_lapse, 2))), 0.05, key=f"wll_{pk}"),
+        )
+        if fitted_meta.get("n_cases") and fitted_meta.get("cv_accuracy") is not None:
+            st.caption(f"Default weights calibrated on corpus ({fitted_meta.get('scope')}; n={fitted_meta['n_cases']:,}, held-out CV {fitted_meta['cv_accuracy']:.0%}).")
+        if use_freq:
+            params.w_freq = st.slider("Common-word boost", 0.0, 3.0, float(min(3.0, round(fitted_p.w_freq or 0.5, 2))), 0.05, key=f"wf_{pk}")
+
+    bases: list[model.Base] = []
+    lv = pron.feature(base, FEATURE)
+    if lv is not None:
+        bases.append(model.Base(base, lv + n_pre, "local", zf(base)))
+    for r in chosen:
+        v = pron.feature(r, FEATURE)
+        if v is not None:
+            pos_v = v if (prefix and r.startswith(prefix)) else (v + n_pre)
+            bases.append(model.Base(r, pos_v, "remote", zf(r)))
+    if prefix and pre_rate >= 0.35:
+        bases.append(model.Base(f"{prefix}-", 1, "remote", None))
+
+    try:
+        pred = model.predict(bases, int(n_new), FEATURE, params)
+    except ValueError as e:
+        md(ui.note("warn", "Cannot predict yet", str(e)))
+        return
+
+    new_label = " + ".join(x for x in (f"{prefix}-" if prefix else "", base, f"-{affix}" if affix else "") if x)
+    if prefix and not (actual_pron and len(actual_pron.digits) == int(n_new)):
+        syl_parts = compose.split_prefixed_syllables(prefix, stem_surface, int(n_new), pron=pron)
+    else:
+        syl_parts = syllables.syllabify_word(combined_word, int(n_new))
+
+    _render_family_prediction(
+        new_label=new_label, combined_word=combined_word, syl_parts=syl_parts, pred=pred,
+        bases=bases, n_new=int(n_new), params=params, eq_base=base, eq_affix=affix, eq_prefix=prefix,
+        actual=actual, actual_pron=actual_pron, dropped=dropped, fam=fam, vstore=vstore,
+        review_base=base, review_ending=affix, review_key=f"rev_{prefix}_{base}_{affix}",
+        meaning_words=[base] + list(chosen), rejected=rejected,
+    )
 
 
 # ---------- tab: compare ----------
@@ -1072,8 +1273,18 @@ def tab_discover():
 
 # ---------- tab: audio ----------
 def _reference_word_for_speech(word: str):
-    """Return (word, digits, n_syl, top_syl, source_note) for a dictionary/predicted reference."""
+    """Return (word, digits, n_syl, top_syl, source_note) for a single word or two-word compound/phrase."""
     w = word.strip().lower()
+    parts = [t for t in w.replace("-", " ").split() if t]
+    if len(parts) == 2:
+        p1, p2 = pron.get(parts[0]), pron.get(parts[1])
+        if p1 and p2:
+            rel_kind, _ = compose.classify_merge(parts[0], parts[1], lex, wikt=wikt)
+            d1 = [2 if x == 1 else x for x in p1.digits] if rel_kind == "phrase" else list(p1.digits)
+            d2 = list(p2.digits) if rel_kind == "phrase" else [2 if x == 1 else x for x in p2.digits]
+            digits = d1 + d2
+            top = next((i for i, v in enumerate(digits, 1) if v == 1), 1)
+            return w, digits, len(digits), top, f"{p1.source} + {p2.source} ({rel_kind})"
     p = pron.get(w)
     if p:
         d = p.digits
@@ -1154,7 +1365,16 @@ def tab_audio():
         relatives = []
 
     word_for_syl = active_word or (last.get("word") if last else "") or label
-    syl_parts = syllables.syllabify_word(word_for_syl, n_syl) if n_syl else []
+    if use_family_model and last and last.get("syl_parts"):
+        syl_parts = list(last["syl_parts"])
+    else:
+        parts = [t for t in word_for_syl.replace("-", " ").split() if t]
+        if len(parts) == 2 and n_syl:
+            n1 = compose.part_syllables(parts[0], pron=pron)
+            n2 = max(1, n_syl - n1)
+            syl_parts = syllables.syllabify_word(parts[0], n1) + syllables.syllabify_word(parts[1], n2)
+        else:
+            syl_parts = syllables.syllabify_word(word_for_syl, n_syl) if n_syl else []
 
     if label:
         if use_family_model and probs is not None:
