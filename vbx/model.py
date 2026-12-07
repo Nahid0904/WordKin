@@ -233,6 +233,7 @@ def load_model_accuracies(path: Optional[Path] = None) -> Dict[str, object]:
         return {
             "n": g.get("n"),
             "n_families": g.get("n_families"),
+            "cv_accuracy": g.get("cv_accuracy"),
             "dataset": data.get("dataset", "CMU + Wiktionary + MorphyNet"),
             "models": list(g.get("all_models", [])),
             "by_affix": dict(data.get("by_affix", {})),

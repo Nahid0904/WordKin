@@ -394,11 +394,14 @@ tabs = (
 
 # ---------- tab: home ----------
 def tab_home():
+    acc_info = model.load_model_accuracies()
+    sys_acc = acc_info.get("cv_accuracy")
     md(ui.kpi_row([
         ("22 words (sample)" if lex.is_sample else f"{len(lex):,}", "Pronounced words ready"),
         ("1.5M+" if wikt else "Optional", "Wiktionary entries & origins"),
         ("MorphyNet" if morphy else "Spelling", "Word-family links"),
-        ("Any word", "Works even on coined words"),
+        (f"{sys_acc:.1%}" if sys_acc is not None else "Any word",
+         f"Overall system accuracy ({acc_info.get('n', 0):,} CV cases)" if sys_acc is not None else "Works even on coined words"),
     ]))
 
     md(ui.feature_cards([
@@ -407,35 +410,6 @@ def tab_home():
         ("03 · Compare", "Compare Models", "Explore interactive charts showing when English copies the base word vs. its cousins."),
         ("04 · Speak", "Speak & Check", "Say any word into your microphone to transcribe it, detect your stressed syllable, and verify."),
     ]))
-
-    acc_info = model.load_model_accuracies()
-    if acc_info.get("models"):
-        short_names = {
-            "Voting Bases (all relatives vote)": "Voting Bases (all relatives)",
-            "Local base only": "Local base only",
-            "Markedness only": "Markedness only",
-            "Baseline: copy the base": "Baseline (copy base)",
-        }
-        st.markdown("#### Model Accuracy (Held-out Cross-Validation)")
-        md(ui.kpi_row([
-            (f"{m['cv_accuracy']:.1%}" if m.get("cv_accuracy") is not None else "n/a",
-             short_names.get(m["model"], m["model"]))
-            for m in acc_info["models"]
-        ]))
-        by_aff = acc_info.get("by_affix", {})
-        aff_note = ""
-        if by_aff:
-            top_affs = sorted(
-                ((a, v.get("cv_accuracy")) for a, v in by_aff.items() if v.get("cv_accuracy") is not None),
-                key=lambda x: -x[1],
-            )[:3]
-            if top_affs:
-                aff_note = " Per-ending Voting Bases CV: " + ", ".join(f"-{a} {c:.1%}" for a, c in top_affs) + "."
-        st.caption(
-            f"Measured honestly on {acc_info.get('n', 0):,} hard dictionary-concordance disagreement cases across "
-            f"{acc_info.get('n_families', 0):,} connected families ({acc_info.get('dataset', 'CMU + Wiktionary + MorphyNet')})."
-            f"{aff_note}"
-        )
 
     st.divider()
     md(ui.guide_strip([
@@ -473,12 +447,7 @@ def tab_home():
         md(ui.word_equation(demo_base, demo_aff, demo_combined, syl_parts, pr.top))
         md(ui.verdict(f"{demo_combined}: Stress lands on Syllable {pr.top} \"{top_chunk.upper()}\" ({pr.probs[pr.top]:.0%} confidence)",
                       reason_text(pr, pr.top)))
-        if demo_meta.get("n_cases") and demo_meta.get("cv_accuracy") is not None:
-            st.caption(
-                f"Corpus-fitted weights ({demo_meta.get('scope')}; n={demo_meta['n_cases']:,} cases, "
-                f"{demo_meta.get('n_families', '?')} families, held-out CV {demo_meta['cv_accuracy']:.0%}). "
-                f"Family source: {fam_demo.method}."
-            )
+        st.caption(f"Corpus-calibrated parameters ({demo_meta.get('scope')}). Family source: {fam_demo.method}.")
         c1, c2 = st.columns([3, 2], gap="large")
         with c1:
             voters = [{"word": b.word, "kind": b.kind, "value": b.value,

@@ -163,6 +163,7 @@ class TestComposeAndHomeAccuracies(unittest.TestCase):
     def test_load_model_accuracies_returns_all_four_models(self):
         info = model.load_model_accuracies()
         self.assertGreater(info.get("n", 0), 0)
+        self.assertIsNotNone(info.get("cv_accuracy"))
         names = [m["model"] for m in info["models"]]
         self.assertIn("Voting Bases (all relatives vote)", names)
         self.assertIn("Local base only", names)
