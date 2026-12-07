@@ -1,5 +1,6 @@
 """WordKin: run with   streamlit run app.py"""
 import hashlib
+import inspect
 import random
 import sys
 import time
@@ -20,8 +21,18 @@ from vbx.pronounce import Pronouncer
 APP_NAME = "WordKin"
 FEATURE = "stress_from_left"      # property tracked everywhere in the UI (stress position)
 
-st.set_page_config(page_title=APP_NAME, layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title=APP_NAME, layout="wide", initial_sidebar_state="auto")
 st.markdown(f"<style>{ui.CSS}</style>", unsafe_allow_html=True)
+
+_CHART_USE_WIDTH = "width" in inspect.signature(st.altair_chart).parameters
+_TABS_HAS_KEY = "key" in inspect.signature(st.tabs).parameters
+
+
+def show_chart(ch) -> None:
+    if _CHART_USE_WIDTH:
+        st.altair_chart(ch, width="stretch")
+    else:
+        st.altair_chart(ch, use_container_width=True)
 
 
 def md(html: str) -> None:
@@ -120,8 +131,8 @@ def _is_live_streamlit() -> bool:
         return False
 
 
-def _boot_step(slot, frac: float, work=None, min_s: float = 0.36):
-    _slot_md(slot, ui.loading_screen(frac))
+def _boot_step(slot, frac: float, prev_frac: float, work=None, min_s: float = 0.42):
+    _slot_md(slot, ui.loading_stage_bar(frac, prev_frac=prev_frac))
     t0 = time.monotonic()
     res = work() if work is not None else None
     if _is_live_streamlit():
@@ -131,15 +142,23 @@ def _boot_step(slot, frac: float, work=None, min_s: float = 0.36):
     return res
 
 
+_boot_wrap = st.empty()
 if not st.session_state.get("_booted"):
-    _boot_slot = st.empty()
-    lex = _boot_step(_boot_slot, 0.10, get_lexicon)
-    wikt = _boot_step(_boot_slot, 0.38, get_wikt)
-    morphy = _boot_step(_boot_slot, 0.68, get_morphy)
-    celex = _boot_step(_boot_slot, 0.92, get_celex, min_s=0.30)
-    _boot_step(_boot_slot, 1.00, None, min_s=0.30)
+    _boot_box = _boot_wrap.container() if hasattr(_boot_wrap, "container") else None
+    if _boot_box is not None:
+        with _boot_box:
+            _boot_top = st.empty()
+            _boot_bar = st.empty()
+            _slot_md(_boot_top, ui.loading_stage_top())
+            lex = _boot_step(_boot_bar, 0.15, 0.00, get_lexicon, min_s=0.40)
+            wikt = _boot_step(_boot_bar, 0.42, 0.15, get_wikt, min_s=0.40)
+            morphy = _boot_step(_boot_bar, 0.72, 0.42, get_morphy, min_s=0.42)
+            celex = _boot_step(_boot_bar, 0.92, 0.72, get_celex, min_s=0.36)
+            _boot_step(_boot_bar, 1.00, 0.92, None, min_s=0.55)
+    else:
+        lex, wikt, morphy, celex = get_lexicon(), get_wikt(), get_morphy(), get_celex()
     st.session_state["_booted"] = True
-    _slot_clear(_boot_slot)
+    _slot_clear(_boot_wrap)
 else:
     lex = get_lexicon()
     wikt = get_wikt()
@@ -352,8 +371,11 @@ def render_meaning_cards(items) -> None:
 
 # ---------- header ----------
 md(ui.hero(APP_NAME, "Type any English word — real or invented — to see its rhythm, origins, and how word families shape pronunciation."))
-tabs = st.tabs(["Home", "Word Explorer", "Build a Word",
-                "Compare Models", "Pattern Finder", "Speak & Check"])
+_TAB_LABELS = ["Home", "Word Explorer", "Build a Word", "Compare Models", "Pattern Finder", "Speak & Check"]
+tabs = (
+    st.tabs(_TAB_LABELS, key="main_tabs", on_change="rerun")
+    if _TABS_HAS_KEY else st.tabs(_TAB_LABELS)
+)
 
 
 # ---------- tab: home ----------
@@ -426,7 +448,7 @@ def tab_home():
                           y=alt.Y("Chance (%):Q", scale=alt.Scale(domain=[0, 100])),
                           tooltip=["Syllable", "Chance (%)"])
                   .properties(height=175))
-            st.altair_chart(ch, use_container_width=True)
+            show_chart(ch)
     except ValueError:
         pass
 
@@ -504,14 +526,17 @@ def tab_lookup():
             md(ui.family_hub_svg(word, rel))
             st.caption("Related words: " + ", ".join(rel))
             _jkey = f"jump_{word}"
+            def _on_jump(k=_jkey):
+                val = str(st.session_state.get(k, ""))
+                if val and not val.startswith("—"):
+                    _sync_from_word(val, "all")
+                    st.session_state.pop(k, None)
+
             st.selectbox(
                 "Jump to a related word",
                 ["— stay on " + word + " —"] + rel,
                 key=_jkey,
-                on_change=lambda k=_jkey: (
-                    _sync_from_word(st.session_state.get(k, ""), "all")
-                    if not str(st.session_state.get(k, "")).startswith("—") else None
-                ),
+                on_change=_on_jump,
             )
         else:
             md(ui.note("info", "Standalone word", "No close relatives were found in the dictionary."))
@@ -701,7 +726,7 @@ def tab_family():
                          y=alt.Y("Probability:Q", scale=alt.Scale(domain=[0, 100]), title="Chance (%)"),
                          tooltip=["Syllable", "Probability"])
                  .properties(height=180))
-        st.altair_chart(chart, use_container_width=True)
+        show_chart(chart)
 
     if actual and actual_pron:
         real = phonology.FEATURES[FEATURE](actual_pron.phones)
@@ -875,7 +900,7 @@ def tab_compare():
                     .mark_rule(strokeWidth=2.5, color="#D81610")
                     .encode(y=alt.Y("model:N", sort="-x"),
                             x="Low (%):Q", x2="High (%):Q"))
-        st.altair_chart((bars + whiskers).properties(height=220), use_container_width=True)
+        show_chart((bars + whiskers).properties(height=220))
 
     inf = out["influence"]
     if inf and inf["cases"]:
@@ -893,7 +918,7 @@ def tab_compare():
                        color=alt.Color("Source:N", scale=alt.Scale(range=["#14A39B", "#7C89A6"]), legend=None),
                        tooltip=["Source", "Share (%)"])
                .properties(height=110))
-        st.altair_chart(ch2, use_container_width=True)
+        show_chart(ch2)
 
     with st.expander("Detailed numbers & head-to-head table"):
         show = df.rename(columns={"model": "Theory", "n": "Cases", "cv_accuracy": "Accuracy",
@@ -1000,7 +1025,7 @@ def tab_discover():
                       color=alt.Color("Outcome:N", scale=alt.Scale(range=["#14A39B", "#D81610", "#7C89A6"])),
                       tooltip=["Ending", "Outcome", "Case count"])
               .properties(height=max(160, len(sum_df) * 34)))
-        st.altair_chart(ch, use_container_width=True)
+        show_chart(ch)
 
     st.dataframe(sum_df, hide_index=True)
 
@@ -1158,9 +1183,9 @@ def tab_audio():
     with c_left:
         md(ui.stress_strip("Audio detector prominence (pilot)", {res.position: 1.0}, n_syl, res.position, syllables=syl_parts))
     with c_right:
-        sdf = pd.DataFrame(res.syllables).rename(columns={
+        sdf = (pd.DataFrame(res.syllables).rename(columns={
             "syllable": "Syllable", "energy_db": "Loudness (dB)", "duration_s": "Length (s)", "f0_hz": "Pitch (Hz)"
-        })
+        }) if res.syllables else pd.DataFrame())
         if len(sdf):
             min_db = float(sdf["Loudness (dB)"].min())
             sdf["Relative Loudness (+dB)"] = (sdf["Loudness (dB)"] - min_db + 1.0).round(1)
@@ -1174,7 +1199,7 @@ def tab_audio():
                           y=alt.Y("Relative Loudness (+dB):Q", title="Relative Loudness (+dB)"),
                           tooltip=["Part", "Loudness (dB)", "Length (s)", "Pitch (Hz)"])
                   .properties(height=180))
-            st.altair_chart(ch, use_container_width=True)
+            show_chart(ch)
 
     if not matched:
         alt_pos = lex.feature_set(word_for_syl, FEATURE) if word_for_syl in lex else set()
@@ -1208,5 +1233,6 @@ def tab_audio():
 
 
 for tab, fn in zip(tabs, [tab_home, tab_lookup, tab_family, tab_compare, tab_discover, tab_audio]):
-    with tab:
-        safe(fn)
+    if getattr(tab, "open", True) is not False:
+        with tab:
+            safe(fn)

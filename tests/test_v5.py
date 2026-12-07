@@ -145,6 +145,11 @@ class TestOOVAndSilentOffline(unittest.TestCase):
         ack = ui.dataset_acks([("CMU", "Stress lookups")])
         self.assertIn("CMU", ack)
         self.assertIn("Stress lookups", ack)
+        top = ui.loading_stage_top()
+        bar = ui.loading_stage_bar(1.0, prev_frac=0.92)
+        self.assertIn("vbx-boot-emblem", top)
+        self.assertIn("100%", bar)
+        self.assertIn("--from:92.0%;--to:100.0%", bar)
 
     def test_research_integrity_fixes(self):
         # 1. Source-specific family modes do not bleed across sources + multi-source provenance preserved

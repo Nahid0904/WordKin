@@ -67,6 +67,9 @@ class Stub:
     def data_editor(self, data, *a, **k):
         return data
 
+    def empty(self, *a, **k):
+        return Stub("empty")
+
     def container(self, *a, **k):
         return Stub()
 
@@ -74,8 +77,12 @@ class Stub:
         n = spec if isinstance(spec, int) else len(spec)
         return [Stub() for _ in range(n)]
 
-    def tabs(self, labels):
-        return [Stub() for _ in labels]
+    def tabs(self, labels, **k):
+        return [Stub(f"tab:{lbl}") for lbl in labels]
+
+    def altair_chart(self, chart, use_container_width=False, width=None, **k):
+        LOG.append(("altair_chart", ()))
+        return None
 
     def expander(self, *a, **k):
         return Stub()

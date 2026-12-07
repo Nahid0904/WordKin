@@ -149,6 +149,8 @@ padding:.16rem .6rem;border-radius:999px;background:var(--wash-hi);border:1px so
 .vbx-svg-box{border:1px solid var(--line);border-radius:16px;padding:.75rem;background:var(--wash);margin:.5rem 0 1rem 0;overflow-x:auto;-webkit-overflow-scrolling:touch;}
 .vbx-svg-box svg{display:block;max-width:100%;height:auto;margin:0 auto;}
 @keyframes vbxStripes{0%{background-position:0 0;}100%{background-position:40px 0;}}
+@keyframes wkSheen{0%{transform:translateX(-120%);}100%{transform:translateX(220%);}}
+@keyframes wkBarGlide{from{width:var(--from,0%);}to{width:var(--to,0%);}}
 @keyframes wkFloat{0%,100%{transform:translateY(0) scale(1);}50%{transform:translateY(-10px) scale(1.03);}}
 @keyframes wkRing{0%{transform:scale(.75);opacity:.5;}80%,100%{transform:scale(1.55);opacity:0;}}
 @keyframes wkOrbDance{0%,100%{transform:translateY(0) scaleY(.55);}50%{transform:translateY(-8px) scaleY(1.25);}}
@@ -156,16 +158,22 @@ padding:.16rem .6rem;border-radius:999px;background:var(--wash-hi);border:1px so
 .vbx-prog-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:.45rem;gap:12px;}
 .vbx-prog-lbl{font-weight:600;font-size:.98rem;}
 .vbx-prog-pct{font-family:'Source Serif 4',Georgia,serif;font-weight:700;font-size:1.15rem;color:var(--primary);}
-.vbx-prog-track{height:12px;border-radius:999px;background:var(--wash-hi);overflow:hidden;border:1px solid var(--line);}
-.vbx-prog-fill{height:100%;border-radius:999px;transition:width .24s cubic-bezier(.22,1,.36,1);
-background-image:linear-gradient(45deg,rgba(255,255,255,.24) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.24) 50%,rgba(255,255,255,.24) 75%,transparent 75%,transparent),linear-gradient(90deg,#141417 0%,#D81610 100%);
-background-size:40px 40px,100% 100%;animation:vbxStripes .95s linear infinite;}
+.vbx-prog-track{height:10px;border-radius:999px;background:var(--wash-hi);overflow:hidden;border:1px solid var(--line);}
+.vbx-prog-fill{position:relative;overflow:hidden;height:100%;border-radius:999px;transition:width .3s cubic-bezier(.22,1,.36,1);
+background:linear-gradient(90deg,#141417 0%,#A8100B 45%,#D81610 100%);}
+.vbx-prog-fill::after{content:"";position:absolute;inset:0;width:45%;
+background:linear-gradient(90deg,transparent 0%,rgba(255,255,255,.35) 50%,transparent 100%);
+animation:wkSheen 1.25s ease-in-out infinite;}
 .vbx-prog-det{font-size:.86rem;opacity:.75;margin-top:.35rem;}
-.vbx-boot{position:relative;overflow:hidden;width:min(560px,calc(100vw - 1.5rem));margin:clamp(1rem,6vh,2.5rem) auto;
-padding:clamp(1.4rem,4vw,2.2rem) clamp(1rem,4vw,2rem);border:1px solid var(--line);
-border-radius:26px;text-align:center;background:var(--wash);
-box-shadow:0 14px 38px rgba(0,0,0,.10);transition:transform .25s ease,border-color .25s ease;}
-.vbx-boot:hover{border-color:rgba(216,22,16,.55);}
+.vbx-boot{position:relative;overflow:hidden;width:min(540px,calc(100vw - 1.5rem));margin:clamp(1rem,5vh,2.2rem) auto 0 auto;
+padding:clamp(1.3rem,4vw,2rem) clamp(1rem,4vw,2rem) 1rem clamp(1rem,4vw,2rem);border:1px solid var(--line);border-bottom:none;
+border-radius:26px 26px 0 0;text-align:center;background:var(--wash);}
+.vbx-boot-barwrap{width:min(540px,calc(100vw - 1.5rem));margin:0 auto clamp(1rem,5vh,2.2rem) auto;
+padding:.25rem clamp(1rem,4vw,2rem) clamp(1.3rem,4vw,2rem) clamp(1rem,4vw,2rem);border:1px solid var(--line);border-top:none;
+border-radius:0 0 26px 26px;text-align:center;background:var(--wash);box-shadow:0 16px 36px rgba(0,0,0,.10);}
+.vbx-boot-card{position:relative;overflow:hidden;width:min(540px,calc(100vw - 1.5rem));margin:clamp(1rem,6vh,2.5rem) auto;
+padding:clamp(1.4rem,4vw,2.2rem) clamp(1rem,4vw,2rem);border:1px solid var(--line);border-radius:26px;text-align:center;background:var(--wash);
+box-shadow:0 16px 36px rgba(0,0,0,.10);}
 .vbx-boot-stage{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;}
 .vbx-boot-emblem{position:relative;display:inline-flex;align-items:center;justify-content:center;padding:12px;cursor:pointer;}
 .vbx-boot-pulse{position:absolute;width:150px;height:150px;border-radius:50%;border:2px solid rgba(216,22,16,.45);pointer-events:none;
@@ -180,7 +188,7 @@ filter:drop-shadow(0 0 4px rgba(255,255,255,.95)) drop-shadow(0 12px 26px rgba(2
 .vbx-boot-emblem:active .vbx-boot-img{transform:scale(.92);}
 .vbx-boot-wordmark{font-family:'Source Serif 4',Georgia,serif;font-size:2.35rem;font-weight:700;letter-spacing:-0.03em;margin:.1rem 0 .25rem 0;line-height:1;}
 .vbx-boot-wordmark b{color:#D81610;}
-.vbx-boot-eq{display:flex;justify-content:center;align-items:center;gap:14px;height:44px;margin:.55rem 0 1rem 0;}
+.vbx-boot-eq{display:flex;justify-content:center;align-items:center;gap:14px;height:44px;margin:.55rem 0 .35rem 0;}
 .vbx-orb{width:13px;height:28px;border-radius:999px;cursor:pointer;outline:none;border:none;
 background:#D81610;box-shadow:0 3px 10px rgba(216,22,16,.28);
 transition:transform .2s cubic-bezier(.34,1.56,.64,1),background .2s ease,box-shadow .2s ease;
@@ -194,12 +202,18 @@ animation:wkOrbDance 1.05s ease-in-out infinite;}
 .vbx-orb:focus{transform:scale(1.45) rotate(12deg);box-shadow:0 0 0 4px rgba(216,22,16,.24);}
 .vbx-orb:active{transform:scale(.82);}
 .vbx-boot-meter{width:100%;max-width:400px;margin:0 auto;}
-.vbx-boot-pct-pill{display:inline-block;font-family:'Source Serif 4',Georgia,serif;font-size:1.5rem;font-weight:700;
-color:var(--primary);letter-spacing:-0.02em;margin-bottom:.4rem;}
-.vbx-boot-track{height:12px;border-radius:999px;background:var(--wash-hi);overflow:hidden;border:1px solid var(--line);padding:2px;}
-.vbx-boot-fill{height:100%;border-radius:999px;transition:width .28s cubic-bezier(.22,1,.36,1);
-background-image:linear-gradient(45deg,rgba(255,255,255,.28) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.28) 50%,rgba(255,255,255,.28) 75%,transparent 75%,transparent),linear-gradient(90deg,#141417 0%,#D81610 100%);
-background-size:36px 36px,100% 100%;animation:vbxStripes .8s linear infinite;}
+.vbx-boot-pct-pill{display:inline-block;font-family:'Source Serif 4',Georgia,serif;font-size:1.55rem;font-weight:700;
+color:var(--primary);letter-spacing:-0.02em;margin-bottom:.45rem;}
+.vbx-boot-track{position:relative;height:10px;border-radius:999px;background:var(--wash-hi);overflow:hidden;border:1px solid var(--line);}
+.vbx-boot-fill{position:relative;overflow:hidden;height:100%;border-radius:999px;
+background:linear-gradient(90deg,#141417 0%,#9E100B 45%,#D81610 100%);
+box-shadow:0 0 12px rgba(216,22,16,.45);
+animation:wkBarGlide .45s cubic-bezier(.22,1,.36,1) forwards;}
+.vbx-boot-fill::after{content:"";position:absolute;inset:0;width:45%;
+background:linear-gradient(90deg,transparent 0%,rgba(255,255,255,.45) 50%,transparent 100%);
+animation:wkSheen 1.1s ease-in-out infinite;}
+.vbx-boot-fill::before{content:"";position:absolute;right:0;top:50%;width:8px;height:8px;transform:translateY(-50%);
+border-radius:50%;background:#FFFFFF;box-shadow:0 0 8px #FFFFFF;}
 .vbx-boot-stage-txt{font-size:.94rem;font-weight:600;opacity:.82;margin-top:.55rem;}
 .vbx-boot-steps{display:grid;gap:.55rem;margin-top:.9rem;width:100%;max-width:440px;text-align:left;}
 .vbx-boot-step{display:flex;align-items:center;gap:10px;padding:.48rem .75rem;border-radius:10px;
@@ -639,10 +653,58 @@ def progress_bar(frac: float, label: str, detail: str = "") -> str:
     )
 
 
-def loading_screen(frac: float, stage: str = "", steps: Sequence[tuple] = (),
-                   title: str = "", subtitle: str = "") -> str:
-    """Animated, interactive WordKin logo loading screen with real percentage progress."""
+def loading_stage_top() -> str:
+    """Persistent top section of the animated loading card (never replaced mid-boot so animations run at 60fps)."""
+    mark = logo_html(width=168, cls="vbx-boot-img", full=False)
+    return (
+        '<div class="vbx-boot"><div class="vbx-boot-stage">'
+        '<div class="vbx-boot-emblem" tabindex="0">'
+        '<span class="vbx-boot-pulse"></span><span class="vbx-boot-pulse p2"></span>'
+        f'{mark}</div>'
+        '<div class="vbx-boot-wordmark">Word<b>Kin</b></div>'
+        '<div class="vbx-boot-eq">'
+        '<span class="vbx-orb" tabindex="0"></span>'
+        '<span class="vbx-orb ink" tabindex="0"></span>'
+        '<span class="vbx-orb" tabindex="0"></span>'
+        '<span class="vbx-orb ink" tabindex="0"></span>'
+        '<span class="vbx-orb" tabindex="0"></span>'
+        '</div></div></div>'
+    )
+
+
+def loading_stage_bar(frac: float, prev_frac: float = 0.0, stage: str = "", steps: Sequence[tuple] = (),
+                      title: str = "", subtitle: str = "", standalone: bool = False) -> str:
+    """Smoothly gliding progress bar section for the loading screen (--from -> --to)."""
     pct = max(0.0, min(100.0, float(frac) * 100.0))
+    prev_pct = max(0.0, min(pct, float(prev_frac) * 100.0))
+    meter = (
+        f'<div class="vbx-boot-meter">'
+        f'<div class="vbx-boot-pct-pill">{pct:.0f}%</div>'
+        f'<div class="vbx-boot-track"><div class="vbx-boot-fill" '
+        f'style="--from:{prev_pct:.1f}%;--to:{pct:.1f}%;width:{pct:.1f}%"></div></div>'
+        f'</div>'
+    )
+    extra = ""
+    if title:
+        extra += f'<div class="vbx-boot-title">{esc(title)}</div>'
+    if subtitle:
+        extra += f'<div class="vbx-boot-sub">{esc(subtitle)}</div>'
+    if stage:
+        extra += f'<div class="vbx-boot-stage-txt">{esc(stage)}</div>'
+    if steps:
+        rows = "".join(
+            f'<div class="vbx-boot-step {esc(st_)}"><span class="vbx-boot-dot"></span><span>{esc(txt)}</span></div>'
+            for st_, txt in steps
+        )
+        extra += f'<div class="vbx-boot-steps">{rows}</div>'
+    if standalone:
+        return f'{meter}{extra}'
+    return f'<div class="vbx-boot-barwrap"><div class="vbx-boot-stage">{meter}{extra}</div></div>'
+
+
+def loading_screen(frac: float, stage: str = "", steps: Sequence[tuple] = (),
+                   title: str = "", subtitle: str = "", prev_frac: float = 0.0) -> str:
+    """Animated, interactive WordKin logo loading screen with real percentage progress."""
     mark = logo_html(width=168, cls="vbx-boot-img", full=False)
     emblem = (
         f'<div class="vbx-boot-emblem" tabindex="0">'
@@ -659,28 +721,11 @@ def loading_screen(frac: float, stage: str = "", steps: Sequence[tuple] = (),
         '<span class="vbx-orb" tabindex="0"></span>'
         '</div>'
     )
-    meter = (
-        f'<div class="vbx-boot-meter">'
-        f'<div class="vbx-boot-pct-pill">{pct:.0f}%</div>'
-        f'<div class="vbx-boot-track"><div class="vbx-boot-fill" style="width:{pct:.1f}%"></div></div>'
-        f'</div>'
-    )
-    extra = ""
-    if title:
-        extra += f'<div class="vbx-boot-title">{esc(title)}</div>'
-    if subtitle:
-        extra += f'<div class="vbx-boot-sub">{esc(subtitle)}</div>'
-    if stage:
-        extra += f'<div class="vbx-boot-stage-txt">{esc(stage)}</div>'
-    if steps:
-        rows = "".join(
-            f'<div class="vbx-boot-step {esc(st_)}"><span class="vbx-boot-dot"></span><span>{esc(txt)}</span></div>'
-            for st_, txt in steps
-        )
-        extra += f'<div class="vbx-boot-steps">{rows}</div>'
+    bar_inner = loading_stage_bar(frac, prev_frac=prev_frac, stage=stage, steps=steps,
+                                  title=title, subtitle=subtitle, standalone=True)
     return (
-        f'<div class="vbx-boot">'
-        f'<div class="vbx-boot-stage">{emblem}{orbs}{meter}{extra}</div></div>'
+        f'<div class="vbx-boot-card">'
+        f'<div class="vbx-boot-stage">{emblem}{orbs}{bar_inner}</div></div>'
     )
 
 
