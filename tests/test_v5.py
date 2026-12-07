@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from vbx import compare, compose, discovery, lexicon, model, ui, wiktionary, config
+from vbx import compare, compose, discovery, lexicon, model, pronounce_guide, ui, wiktionary, config
 
 
 class TestConstraintsAndFittedParams(unittest.TestCase):
@@ -268,6 +268,40 @@ class TestComposeAndHomeAccuracies(unittest.TestCase):
         m3 = compose.suggest_merge_meaning("over", "interesting", "phrase", "over interesting", wikt=wikt)
         self.assertIn("interesting", m3["composed"])
         self.assertIn("over", m3["composed"])
+
+    def test_sounds_like_accents_merged_words_and_card_html(self):
+        lex = lexicon.Lexicon({
+            "hello": [["HH", "AH0", "L", "OW1"], ["HH", "EH0", "L", "OW1"]],
+            "beautiful": [["B", "Y", "UW1", "T", "AH0", "F", "AH0", "L"]],
+            "looks": [["L", "UH1", "K", "S"]],
+        }, "stub")
+        wikt = _StubWikt({
+            "hello": [
+                {"pos": "intj", "ipa": [{"ipa": "/həˈləʊ/", "tags": ["Received-Pronunciation", "UK"]}]},
+            ]
+        })
+        g_in = pronounce_guide.build_sounds_like("hello", "Indian English pronunciation", lex=lex, wikt=wikt)
+        self.assertEqual(g_in.bcp47, "en-IN")
+        self.assertEqual(g_in.syllables, ["heh", "loh"])
+        self.assertEqual(len(g_in.mouth_shapes), 2)
+
+        g_uk = pronounce_guide.build_sounds_like("hello", "British English pronunciation", lex=lex, wikt=wikt)
+        self.assertEqual(g_uk.bcp47, "en-GB")
+        self.assertIn("Wiktionary", g_uk.source)
+
+        g_merge = pronounce_guide.build_sounds_like(
+            "beautiful looks", "American English pronunciation", lex=lex,
+            override_stress_idx=4, constituent_words=["beautiful", "looks"],
+        )
+        self.assertEqual(len(g_merge.syllables), 4)
+        self.assertEqual(g_merge.stress[3], 1)
+
+        html = ui.pronunciation_card_html(g_in, uid="testcard")
+        self.assertIn("Sounds like", html)
+        self.assertIn("Slow", html)
+        self.assertIn("speechSynthesis", html)
+        self.assertIn("heh", html)
+        self.assertIn("loh", html)
 
 
 if __name__ == "__main__":

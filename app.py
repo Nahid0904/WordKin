@@ -12,9 +12,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import altair as alt
 import pandas as pd
 import streamlit as st
+try:
+    import streamlit.components.v1 as st_components
+except Exception:  # noqa: BLE001
+    st_components = None
 
 from vbx import (audio, celex as celex_mod, compare, compose, config, counterfactual, discovery, families, freq,
-                 meanings, model, morphynet, online, phonology, pivot, syllables, ui, verified, wiktionary)
+                 meanings, model, morphynet, online, phonology, pivot, pronounce_guide, syllables, ui, verified, wiktionary)
 from vbx.lexicon import load_lexicon
 from vbx.pronounce import Pronouncer
 
@@ -37,6 +41,27 @@ def show_chart(ch) -> None:
 
 def md(html: str) -> None:
     st.markdown(html, unsafe_allow_html=True)
+
+
+def _render_html_widget(html: str, height: int = 235) -> None:
+    if st_components is not None and hasattr(st_components, "html"):
+        st_components.html(html, height=height, scrolling=False)
+    else:
+        md(html)
+
+
+def _render_pronunciation_card(
+    word: str, key: str, *, fallback_syllables=None,
+    override_stress_idx=None, constituent_words=None,
+) -> None:
+    acc = st.selectbox("Pronunciation variety", pronounce_guide.ACCENT_LABELS, key=key)
+    guide = pronounce_guide.build_sounds_like(
+        word, acc, lex=lex, wikt=wikt, pron=pron,
+        fallback_syllables=fallback_syllables,
+        override_stress_idx=override_stress_idx,
+        constituent_words=constituent_words,
+    )
+    _render_html_widget(ui.pronunciation_card_html(guide, uid=key), height=235)
 
 
 def _slot_md(slot, html: str) -> None:
@@ -516,6 +541,11 @@ def tab_lookup():
         return
 
     md(ui.headline(word))
+    _render_pronunciation_card(
+        word,
+        key="lookup_accent",
+        fallback_syllables=syllables.syllabify_word(word, len(p.digits)) if p else None,
+    )
     fam = families.build_family(word, lex, wikt, limit=12, mode="auto", known=pron.has, morphy=morphy, celex=celex)
     rel = [r for e in entries for r in (e["derived"] + e["related"]) if isinstance(r, str)]
     if morphy:
@@ -635,7 +665,7 @@ def _render_family_prediction(
     eq_base: str, eq_affix: str = "", eq_prefix: str = "", eq_second_word: str = "",
     actual=None, actual_pron=None, dropped=(), fam=None,
     vstore=None, review_base: str = "", review_ending: str = "", review_key: str = "rev",
-    meaning_words=(), rejected=(), composed_meaning=None,
+    meaning_words=(), rejected=(), composed_meaning=None, constituent_words=None,
 ) -> None:
     st.session_state["last_pred"] = {
         "label": new_label, "word": combined_word,
@@ -649,6 +679,13 @@ def _render_family_prediction(
                         prefix=eq_prefix, second_word=eq_second_word))
     md(ui.verdict(f"{combined_word}: Most likely stress on Syllable {pred.top} \"{top_chunk.upper()}\" ({pred.probs[pred.top]:.0%} confidence)",
                   reason_text(pred, pred.top)))
+    _render_pronunciation_card(
+        combined_word,
+        key="family_accent",
+        fallback_syllables=syl_parts,
+        override_stress_idx=pred.top,
+        constituent_words=constituent_words,
+    )
     v_col, s_col = st.columns([3, 2], gap="large")
     with v_col:
         voters = [{"word": b.word, "kind": b.kind, "value": b.value,
@@ -836,7 +873,7 @@ def _tab_family_merge():
         new_label=f"{w1} + {w2}", combined_word=combined_word, syl_parts=syl_parts, pred=pred,
         bases=bases, n_new=int(n_new), params=params, eq_base=w1, eq_second_word=w2,
         actual=actual, actual_pron=actual_pron, meaning_words=[w1, w2] + chosen1[:3] + chosen2[:3],
-        composed_meaning=comp_meaning,
+        composed_meaning=comp_meaning, constituent_words=[w1, w2],
     )
 
 
@@ -1001,6 +1038,7 @@ def tab_family():
         actual=actual, actual_pron=actual_pron, dropped=dropped, fam=fam, vstore=vstore,
         review_base=base, review_ending=affix, review_key=f"rev_{prefix}_{base}_{affix}",
         meaning_words=[base] + list(chosen), rejected=rejected, composed_meaning=comp_meaning,
+        constituent_words=([prefix, stem_surface] if (prefix and actual is None) else None),
     )
 
 

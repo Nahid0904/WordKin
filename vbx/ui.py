@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import base64
 import html as _html
+import json
 import math
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
@@ -778,3 +780,272 @@ def meaning_prediction_card(info: dict) -> str:
         f'{att_block}'
         f'<div class="vbx-ack" style="margin-top:0.35rem">{ing_html}</div>'
     )
+
+
+def pronunciation_card_html(guide, uid: str = "wkpg") -> str:
+    """Interactive Sounds-like pronunciation card with Slow toggle, speech playback, and mouth animation."""
+    syls = list(guide.syllables or [guide.word])
+    stress = list(guide.stress or [1] * len(syls))
+    shapes = list(guide.mouth_shapes or ["mid"] * len(syls))
+    spans = []
+    for i, (s, st_val) in enumerate(zip(syls, stress)):
+        if i:
+            spans.append('<span class="wk-dot">&middot;</span>')
+        cls = "wk-syl wk-pri" if st_val == 1 else ("wk-syl wk-sec" if st_val == 2 else "wk-syl")
+        spans.append(f'<span class="{cls}" data-idx="{i}">{esc(s)}</span>')
+    syl_html = "".join(spans)
+    payload_js = json.dumps({
+        "word": guide.word,
+        "bcp47": guide.bcp47,
+        "syllables": syls,
+        "stress": stress,
+        "shapes": shapes,
+    })
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", uid) or "wkpg"
+    return f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+*{{box-sizing:border-box;margin:0;padding:0}}
+body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;background:transparent;color:var(--fg,#1E2430)}}
+.wk-pcard{{
+  border-radius:16px;padding:16px 20px;border:1px solid var(--bd,rgba(128,136,156,0.24));
+  background:var(--card,rgba(128,136,156,0.06));display:flex;flex-direction:column;gap:12px;
+}}
+.wk-phead{{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
+  padding-bottom:10px;border-bottom:1px solid var(--bd,rgba(128,136,156,0.18));}}
+.wk-pword{{font-size:1.05rem;font-weight:700;text-transform:capitalize;}}
+.wk-pacc{{font-size:0.84rem;color:var(--mut,rgba(128,136,156,0.9));font-weight:600;}}
+.wk-pbody{{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;}}
+.wk-pleft{{flex:1 1 240px;display:flex;flex-direction:column;gap:10px;min-width:0;}}
+.wk-plbl{{font-size:0.82rem;color:var(--mut,rgba(128,136,156,0.92));}}
+.wk-psounds{{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}}
+.wk-respell{{font-size:clamp(1.6rem,4vw,2.2rem);line-height:1.15;letter-spacing:-0.01em;cursor:pointer;user-select:none;}}
+.wk-dot{{opacity:0.55;margin:0 2px;}}
+.wk-syl{{transition:color 0.14s ease,transform 0.14s ease;display:inline-block;opacity:0.78;font-weight:400;}}
+.wk-syl.wk-pri{{font-weight:800;opacity:1;}}
+.wk-syl.wk-sec{{font-weight:600;opacity:0.92;}}
+.wk-syl.active{{color:#D81610;transform:translateY(-2px);opacity:1;}}
+.wk-spk{{
+  width:38px;height:38px;border-radius:999px;border:1px solid var(--bd,rgba(128,136,156,0.3));
+  background:var(--btn,rgba(128,136,156,0.12));color:inherit;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;transition:transform 0.12s,background 0.15s,border-color 0.15s;
+}}
+.wk-spk:hover,.wk-spk.playing{{background:rgba(216,22,16,0.14);border-color:#D81610;color:#D81610;transform:scale(1.06);}}
+.wk-pctrl{{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:2px;}}
+.wk-slow-btn{{display:inline-flex;align-items:center;gap:8px;background:none;border:none;color:inherit;cursor:pointer;font-size:0.86rem;font-weight:600;padding:2px 0;}}
+.wk-track{{width:36px;height:20px;border-radius:999px;background:rgba(128,136,156,0.38);position:relative;transition:background 0.2s;}}
+.wk-knob{{width:16px;height:16px;border-radius:50%;background:#ffffff;position:absolute;top:2px;left:2px;transition:transform 0.2s;box-shadow:0 1px 3px rgba(0,0,0,0.3);}}
+.wk-slow-btn[aria-pressed="true"] .wk-track{{background:#14A39B;}}
+.wk-slow-btn[aria-pressed="true"] .wk-knob{{transform:translateX(16px);}}
+.wk-src{{font-size:0.75rem;color:var(--mut,rgba(128,136,156,0.88));}}
+.wk-mouth-box{{
+  width:146px;height:112px;border-radius:14px;overflow:hidden;flex:0 0 auto;cursor:pointer;
+  background:#E8F1FF;border:1.5px solid #B7D2FF;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 4px 12px rgba(37,99,235,0.12);
+}}
+@media (max-width:460px){{.wk-mouth-box{{width:120px;height:94px}}}}
+</style></head>
+<body>
+<div class="wk-pcard" id="{safe_id}">
+  <div class="wk-phead">
+    <span class="wk-pword">{esc(guide.word)}</span>
+    <span class="wk-pacc">{esc(guide.accent_label)}</span>
+  </div>
+  <div class="wk-pbody">
+    <div class="wk-pleft">
+      <span class="wk-plbl">Sounds like</span>
+      <div class="wk-psounds">
+        <div class="wk-respell" id="{safe_id}_txt" title="Click to listen & watch articulation">{syl_html}</div>
+        <button type="button" class="wk-spk" id="{safe_id}_play" aria-label="Listen">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+          </svg>
+        </button>
+      </div>
+      <div class="wk-pctrl">
+        <button type="button" class="wk-slow-btn" id="{safe_id}_slow" aria-pressed="false">
+          <span class="wk-track"><span class="wk-knob"></span></span>
+          <span>Slow</span>
+        </button>
+        <span class="wk-src">{esc(guide.source)}</span>
+      </div>
+    </div>
+    <div class="wk-mouth-box" id="{safe_id}_mbox" title="Click to articulate">
+      <svg viewBox="0 0 160 120" width="100%" height="100%" aria-label="Articulation mouth animation">
+        <path d="M 10 68 Q 80 125 150 68 L 160 120 L 0 120 Z" fill="#DCEBFF"/>
+        <path id="{safe_id}_jaw" d="M 8 64 Q 80 122 152 64" fill="none" stroke="#8FB8FF" stroke-width="2.2"/>
+        <path d="M 62 12 Q 80 28 98 12" fill="none" stroke="#3B7DF0" stroke-width="2.2" stroke-linecap="round"/>
+        <path id="{safe_id}_cav" d="M 42 56 Q 80 56 118 56 Q 80 56 42 56 Z" fill="#1E3A6D"/>
+        <path id="{safe_id}_teeth" d="M 52 56 Q 80 56 108 56 L 104 59 Q 80 60 56 59 Z" fill="#FFFFFF" opacity="0"/>
+        <path id="{safe_id}_lip" d="M 40 56 Q 62 47 80 51 Q 98 47 120 56 Q 98 66 80 66 Q 62 66 40 56 Z"
+              fill="#F5F9FF" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round"/>
+        <path id="{safe_id}_mid" d="M 40 56 Q 80 57 120 56" fill="none" stroke="#1E3A6D" stroke-width="2.4" stroke-linecap="round"/>
+        <path id="{safe_id}_chin" d="M 68 83 Q 80 80 92 83" fill="none" stroke="#B6D1FF" stroke-width="3.2" stroke-linecap="round"/>
+      </svg>
+    </div>
+  </div>
+</div>
+<script>
+(function(){{
+  const D = {payload_js};
+  const playBtn = document.getElementById("{safe_id}_play");
+  const slowBtn = document.getElementById("{safe_id}_slow");
+  const txtEl = document.getElementById("{safe_id}_txt");
+  const mbox = document.getElementById("{safe_id}_mbox");
+  const lip = document.getElementById("{safe_id}_lip");
+  const cav = document.getElementById("{safe_id}_cav");
+  const mid = document.getElementById("{safe_id}_mid");
+  const jaw = document.getElementById("{safe_id}_jaw");
+  const chin = document.getElementById("{safe_id}_chin");
+  const teeth = document.getElementById("{safe_id}_teeth");
+
+  try {{
+    const pBody = window.parent.document.body;
+    const cs = window.parent.getComputedStyle(pBody);
+    const fg = cs.color;
+    const bg = cs.backgroundColor;
+    const m = bg.match(/\\d+/g);
+    const dark = m && ((+m[0]*0.299 + +m[1]*0.587 + +m[2]*0.114) < 128);
+    if (dark) {{
+      document.body.style.setProperty("--fg", "#F4F6FA");
+      document.body.style.setProperty("--card", "rgba(255,255,255,0.045)");
+      document.body.style.setProperty("--bd", "rgba(255,255,255,0.14)");
+      document.body.style.setProperty("--mut", "rgba(226,232,240,0.72)");
+      document.body.style.setProperty("--btn", "rgba(255,255,255,0.08)");
+    }} else if (fg) {{
+      document.body.style.setProperty("--fg", fg);
+      document.body.style.setProperty("--card", "rgba(15,23,42,0.03)");
+      document.body.style.setProperty("--bd", "rgba(15,23,42,0.14)");
+      document.body.style.setProperty("--mut", "rgba(30,41,59,0.7)");
+      document.body.style.setProperty("--btn", "rgba(15,23,42,0.06)");
+    }}
+  }} catch(e) {{}}
+
+  const SHAPES = {{
+    rest:     {{w: 40, open: 0,  jaw: 0}},
+    bilabial: {{w: 38, open: 1,  jaw: 1}},
+    mid:      {{w: 36, open: 9,  jaw: 6}},
+    wide:     {{w: 34, open: 18, jaw: 13}},
+    round:    {{w: 21, open: 13, jaw: 8}},
+    smile:    {{w: 45, open: 7,  jaw: 4}},
+  }};
+
+  let cur = Object.assign({{}}, SHAPES.rest);
+  let target = Object.assign({{}}, SHAPES.rest);
+  let slow = false;
+  let timers = [];
+  let rafId = null;
+
+  function renderMouth() {{
+    const w = cur.w, o = cur.open, j = cur.jaw;
+    const lx = 80 - w, rx = 80 + w;
+    const topY = 54 - o * 0.28;
+    const botY = 58 + o * 0.92;
+    const peak = topY - 7;
+    lip.setAttribute("d",
+      `M ${{lx.toFixed(1)}} 56 Q ${{(80 - w*0.45).toFixed(1)}} ${{peak.toFixed(1)}} 80 ${{(topY - 2).toFixed(1)}} ` +
+      `Q ${{(80 + w*0.45).toFixed(1)}} ${{peak.toFixed(1)}} ${{rx.toFixed(1)}} 56 ` +
+      `Q ${{(80 + w*0.55).toFixed(1)}} ${{(botY + 7).toFixed(1)}} 80 ${{(botY + 8).toFixed(1)}} ` +
+      `Q ${{(80 - w*0.55).toFixed(1)}} ${{(botY + 7).toFixed(1)}} ${{lx.toFixed(1)}} 56 Z`
+    );
+    if (o > 2.2) {{
+      cav.setAttribute("d",
+        `M ${{(lx + 5).toFixed(1)}} 56 Q 80 ${{(topY + 1).toFixed(1)}} ${{(rx - 5).toFixed(1)}} 56 ` +
+        `Q 80 ${{(botY + 2).toFixed(1)}} ${{(lx + 5).toFixed(1)}} 56 Z`
+      );
+      mid.setAttribute("opacity", "0");
+      teeth.setAttribute("opacity", o > 5 ? "0.9" : "0");
+      teeth.setAttribute("d",
+        `M ${{(lx + 10).toFixed(1)}} 56 Q 80 ${{(topY + 2).toFixed(1)}} ${{(rx - 10).toFixed(1)}} 56 ` +
+        `L ${{(rx - 12).toFixed(1)}} ${{(topY + 5.5).toFixed(1)}} Q 80 ${{(topY + 6.5).toFixed(1)}} ${{(lx + 12).toFixed(1)}} ${{(topY + 5.5).toFixed(1)}} Z`
+      );
+    }} else {{
+      cav.setAttribute("d", "M 42 56 L 118 56 Z");
+      mid.setAttribute("opacity", "1");
+      mid.setAttribute("d", `M ${{lx.toFixed(1)}} 56 Q 80 57.5 ${{rx.toFixed(1)}} 56`);
+      teeth.setAttribute("opacity", "0");
+    }}
+    jaw.setAttribute("d", `M 8 64 Q 80 ${{(122 + j).toFixed(1)}} 152 64`);
+    chin.setAttribute("d", `M 68 ${{(83 + j*0.75).toFixed(1)}} Q 80 ${{(80 + j*0.75).toFixed(1)}} 92 ${{(83 + j*0.75).toFixed(1)}}`);
+  }}
+
+  function tick() {{
+    let moving = false;
+    ["w", "open", "jaw"].forEach(k => {{
+      const d = target[k] - cur[k];
+      if (Math.abs(d) > 0.15) {{
+        cur[k] += d * 0.28;
+        moving = true;
+      }} else {{
+        cur[k] = target[k];
+      }}
+    }});
+    renderMouth();
+    if (moving) {{
+      rafId = requestAnimationFrame(tick);
+    }} else {{
+      rafId = null;
+    }}
+  }}
+
+  function setShape(name) {{
+    target = Object.assign({{}}, SHAPES[name] || SHAPES.mid);
+    if (!rafId) rafId = requestAnimationFrame(tick);
+  }}
+
+  function clearAnim() {{
+    timers.forEach(clearTimeout);
+    timers = [];
+    txtEl.querySelectorAll(".wk-syl").forEach(el => el.classList.remove("active"));
+    playBtn.classList.remove("playing");
+    setShape("rest");
+  }}
+
+  function runSyllableTimeline() {{
+    clearAnim();
+    playBtn.classList.add("playing");
+    const mult = slow ? 1.85 : 1.0;
+    let t = 40;
+    D.syllables.forEach((_, idx) => {{
+      const isPri = D.stress[idx] === 1;
+      const dur = (isPri ? 340 : 235) * mult;
+      timers.push(setTimeout(() => {{
+        txtEl.querySelectorAll(".wk-syl").forEach(el => el.classList.remove("active"));
+        const span = txtEl.querySelector(`.wk-syl[data-idx="${{idx}}"]`);
+        if (span) span.classList.add("active");
+        setShape(D.shapes[idx] || "mid");
+      }}, t));
+      t += dur;
+    }});
+    timers.push(setTimeout(clearAnim, t + 120));
+  }}
+
+  function speak() {{
+    runSyllableTimeline();
+    if ("speechSynthesis" in window) {{
+      try {{
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(D.word);
+        u.lang = D.bcp47;
+        u.rate = slow ? 0.56 : 0.94;
+        const voices = window.speechSynthesis.getVoices() || [];
+        const prefix = D.bcp47.toLowerCase();
+        const exact = voices.find(v => (v.lang || "").toLowerCase() === prefix);
+        const langFam = voices.find(v => (v.lang || "").toLowerCase().startsWith(prefix.split("-")[0]));
+        if (exact) u.voice = exact;
+        else if (langFam) u.voice = langFam;
+        window.speechSynthesis.speak(u);
+      }} catch(e) {{}}
+    }}
+  }}
+
+  slowBtn.addEventListener("click", () => {{
+    slow = !slow;
+    slowBtn.setAttribute("aria-pressed", slow ? "true" : "false");
+  }});
+  playBtn.addEventListener("click", speak);
+  txtEl.addEventListener("click", speak);
+  mbox.addEventListener("click", speak);
+  renderMouth();
+}})();
+</script>
+</body></html>"""
