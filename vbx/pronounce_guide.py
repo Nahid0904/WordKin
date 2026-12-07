@@ -315,6 +315,24 @@ def _format_ipa_word(ipa_syls: Sequence[str], stress: Sequence[int]) -> str:
     return ".".join(parts)
 
 
+def _apply_dialect_ipa(ipa_syl: str, bcp47: str) -> str:
+    """Apply clean dialect realization rules to a syllable IPA string for SSML synthesis."""
+    s = ipa_syl or "ə"
+    if bcp47 == "en-GB":
+        s = re.sub(r"ɚ$", "ə", s)
+        s = re.sub(r"ɝ$", "ɜː", s)
+        s = re.sub(r"([ɑɔɜə])ɹ$", r"\1ː", s)
+        s = s.replace("oʊ", "əʊ")
+    elif bcp47 == "en-AU":
+        s = re.sub(r"ɚ$", "ə", s)
+        s = re.sub(r"ɝ$", "ɜː", s)
+        s = re.sub(r"([ɑɔɜə])ɹ$", r"\1ː", s)
+        s = s.replace("eɪ", "æɪ").replace("aɪ", "ɑɪ").replace("oʊ", "ɐʊ").replace("uː", "ʉː")
+    elif bcp47 == "en-IN":
+        s = s.replace("oʊ", "oː").replace("eɪ", "eː")
+    return s
+
+
 def _respell_arpabet_syl(onset: List[str], v_base: str, st: int, coda: List[str], bcp47: str) -> Tuple[str, str, List[str], str]:
     o_str = "".join(_ARPABET_CONS.get(c, c.lower()) for c in onset)
     v_str, shape = _ARPABET_VOWELS.get(v_base, ("uh", "mid"))
@@ -333,11 +351,26 @@ def _respell_arpabet_syl(onset: List[str], v_base: str, st: int, coda: List[str]
             v_str, v_vis, v_ipa = "aw", ["aw"], "ɔː"
         elif coda and coda[0] == "R" and len(coda) == 1:
             coda = []
+        if v_base == "AA" and coda and coda[0] != "R":
+            v_str, shape, v_vis, v_ipa = "o", "round", ["aw"], "ɒ"
+        if v_base == "OW":
+            v_ipa = "əʊ" if bcp47 == "en-GB" else "ɐʊ"
+        elif bcp47 == "en-AU":
+            if v_base == "EY":
+                v_ipa = "æɪ"
+            elif v_base == "AY":
+                v_ipa = "ɑɪ"
+            elif v_base == "UW":
+                v_ipa = "ʉː"
     elif bcp47 == "en-IN":
         if v_base == "ER" and st == 0 and not coda:
             v_str, shape, v_vis, v_ipa = "er", "mid", ["uh", "pal"], "ɚ"
         elif v_base == "AA" and not coda:
             v_str, shape, v_vis, v_ipa = "ah", "wide", ["wide"], "ɑː"
+        if v_base == "OW":
+            v_ipa = "oː"
+        elif v_base == "EY":
+            v_ipa = "eː"
 
     c_str = "".join(_ARPABET_CONS.get(c, c.lower()) for c in coda)
     if coda == ["L"] and v_base == "AH" and st == 0 and o_str:
@@ -503,7 +536,11 @@ def _parse_ipa_to_guide(word: str, ipa: str, accent_label: str, bcp47: str, sour
         chunks.append(txt)
         shapes.append(sh)
         visemes.append(vis_seq or [_VOWEL_SHAPE_TO_VISEME.get(sh, "uh")])
-        ipa_syls.append(re.sub(r"([iɑɔuɜ])(?!ː)", r"\1ː", seg) if seg else "ə")
+        base_isyl = re.sub(r"([iɑɔuɜ])(?!ː)", r"\1ː", seg) if seg else "ə"
+        _tags = _ACCENT_META.get(accent_label, ("en-US", ()))[1]
+        if not any(t.lower() in source.lower() for t in _tags):
+            base_isyl = _apply_dialect_ipa(base_isyl, bcp47)
+        ipa_syls.append(base_isyl)
 
     return SoundsLikeGuide(
         word=word,

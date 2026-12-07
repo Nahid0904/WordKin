@@ -54,11 +54,11 @@ def _render_html_widget(html: str, height: int = 235) -> None:
 @st.cache_data(show_spinner=False, max_entries=128)
 def _cached_tts_bundle(
     word: str, bcp47: str, ipa_word: str,
-    ipa_syllables: tuple, syllables_tup: tuple, visemes_tup: tuple,
+    ipa_syllables: tuple, syllables_tup: tuple, visemes_tup: tuple, stress_tup: tuple,
 ):
     try:
         return tts_sync.synthesize_card_audio(
-            word, bcp47, ipa_word, ipa_syllables, syllables_tup, visemes_tup,
+            word, bcp47, ipa_word, ipa_syllables, syllables_tup, visemes_tup, stress=stress_tup,
         )
     except Exception:  # noqa: BLE001
         return None
@@ -84,6 +84,7 @@ def _render_pronunciation_card(
             tuple(getattr(guide, "ipa_syllables", []) or ()),
             tuple(guide.syllables or ()),
             tuple(tuple(v) for v in (guide.visemes or ())),
+            tuple(guide.stress or ()),
         )
     _render_html_widget(ui.pronunciation_card_html(guide, uid=key, tts_bundle=bundle), height=235)
 

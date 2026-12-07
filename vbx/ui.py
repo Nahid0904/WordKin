@@ -1319,6 +1319,15 @@ body{{font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;backgrou
 
   function speak(singleIdx = null) {{
     if (D.tts) {{
+      if (D.tts.exact_accent === false && "speechSynthesis" in window && singleIdx === null) {{
+        const voices = cachedVoices.length ? cachedVoices : loadVoices();
+        const prefix = D.bcp47.toLowerCase();
+        const exactBrowserVoice = voices.find(v => (v.lang || "").toLowerCase() === prefix);
+        if (exactBrowserVoice) {{
+          speakWebSpeech(singleIdx);
+          return;
+        }}
+      }}
       const clip = singleIdx !== null
         ? (D.tts.syllables && D.tts.syllables[singleIdx])
         : D.tts.word;

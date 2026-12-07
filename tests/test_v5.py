@@ -336,11 +336,30 @@ class TestComposeAndHomeAccuracies(unittest.TestCase):
         self.assertEqual(aligned[-2]["vis"], "oh")
         self.assertEqual(aligned[-1]["vis"], "oo")
 
-        html = ui.pronunciation_card_html(g_merge, uid="testcard", tts_bundle={"word": {"wav_b64": "QQ==", "dur_ms": 100, "keys": [], "syl_ranges": []}, "syllables": []})
+        # Verify WinRT WAV envelope syllable alignment + distinct dialect IPA
+        import io, wave, numpy as np
+        sr = 16000
+        t = np.arange(int(0.6 * sr)) / sr
+        env = np.where((t > 0.08) & (t < 0.24), 0.7, np.where((t > 0.30) & (t < 0.50), 0.9, 0.0))
+        pcm = (np.sin(2 * np.pi * 220 * t) * env * 20000).astype("<i2")
+        wbuf = io.BytesIO()
+        with wave.open(wbuf, "wb") as ww:
+            ww.setnchannels(1); ww.setsampwidth(2); ww.setframerate(sr); ww.writeframes(pcm.tobytes())
+        import base64
+        env_clip = tts_sync._pack_wav_envelope_clip(base64.b64encode(wbuf.getvalue()).decode("ascii"), [["eh"], ["alv", "oh", "oo"]], [0, 1])
+        self.assertEqual(len(env_clip["syl_ranges"]), 2)
+        self.assertGreater(env_clip["dur_ms"], 300.0)
+        g_au = pronounce_guide.build_sounds_like("hello", "Australian English pronunciation", lex=lex, wikt=wikt)
+        self.assertEqual(g_au.ipa_word, "hə.ˈlɐʊ")
+        self.assertNotEqual(g_au.ipa_word, g_in.ipa_word)
+        self.assertNotEqual(g_au.ipa_word, g_uk.ipa_word)
+
+        html = ui.pronunciation_card_html(g_merge, uid="testcard", tts_bundle={"exact_accent": False, "word": {"wav_b64": "QQ==", "dur_ms": 100, "keys": [], "syl_ranges": []}, "syllables": []})
         self.assertIn("Sounds like", html)
         self.assertIn("Slow", html)
         self.assertIn("playSyncedAudio", html)
         self.assertIn("audio.currentTime", html)
+        self.assertIn("exactBrowserVoice", html)
         self.assertIn("byoo", html)
         self.assertIn("luuks", html)
 
