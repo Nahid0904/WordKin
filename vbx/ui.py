@@ -128,6 +128,21 @@ padding:.16rem .6rem;border-radius:999px;background:var(--primary-soft);border:1
 background-image:linear-gradient(45deg,rgba(255,255,255,.22) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.22) 50%,rgba(255,255,255,.22) 75%,transparent 75%,transparent),linear-gradient(90deg,var(--primary),var(--local));
 background-size:40px 40px,100% 100%;animation:vbxStripes 1.1s linear infinite;}
 .vbx-prog-det{font-size:.86rem;opacity:.75;margin-top:.35rem;}
+.vbx-boot{max-width:680px;margin:2.2rem auto;padding:1.8rem 2rem;border:1px solid var(--line);border-top:4px solid var(--primary);
+border-radius:20px;background:linear-gradient(145deg,var(--primary-soft) 0%,var(--wash) 60%,var(--local-soft) 100%);}
+.vbx-boot-title{font-family:'Source Serif 4',Georgia,serif;font-size:2rem;font-weight:700;margin:0 0 .25rem 0;}
+.vbx-boot-sub{opacity:.78;font-size:1.02rem;margin:0 0 1.1rem 0;}
+.vbx-boot-steps{display:grid;gap:.55rem;margin-top:.9rem;}
+.vbx-boot-step{display:flex;align-items:center;gap:10px;padding:.48rem .75rem;border-radius:10px;
+border:1px solid var(--line);background:var(--wash);font-size:.94rem;}
+.vbx-boot-step.active{border-color:var(--primary);background:var(--primary-soft);font-weight:600;}
+.vbx-boot-step.done{border-color:#1C9C63;background:rgba(28,156,99,.12);}
+.vbx-boot-dot{width:10px;height:10px;border-radius:50%;flex:0 0 10px;background:var(--remote);}
+.vbx-boot-step.active .vbx-boot-dot{background:var(--primary);box-shadow:0 0 0 4px var(--primary-soft);}
+.vbx-boot-step.done .vbx-boot-dot{background:#1C9C63;}
+.vbx-guide-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:.4rem 0 1rem 0;}
+.vbx-guide-pill{border:1px solid var(--line);border-radius:12px;padding:.65rem .9rem;background:var(--wash);font-size:.92rem;}
+.vbx-guide-pill b{display:block;font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:var(--primary);margin-bottom:2px;}
 @media (max-width:640px){.vbx-power{grid-template-columns:1fr;}.vbx-tile{min-width:78px;}}
 """
 
@@ -450,3 +465,27 @@ def progress_bar(frac: float, label: str, detail: str = "") -> str:
         f'<div class="vbx-prog-track"><div class="vbx-prog-fill" style="width:{pct:.1f}%"></div></div>'
         f'{det}</div>'
     )
+
+
+def loading_screen(frac: float, stage: str, steps: Sequence[tuple], title: str = "WordKin",
+                   subtitle: str = "Preparing dictionaries, word families, and pronunciation models...") -> str:
+    """Full-canvas interactive loading page with real step progress. steps: (state 'pending'|'active'|'done', text)."""
+    rows = "".join(
+        f'<div class="vbx-boot-step {esc(st_)}"><span class="vbx-boot-dot"></span><span>{esc(txt)}</span></div>'
+        for st_, txt in steps
+    )
+    bar = progress_bar(frac, stage)
+    return (
+        f'<div class="vbx-boot">'
+        f'<div class="vbx-boot-title">{esc(title)}</div>'
+        f'<div class="vbx-boot-sub">{esc(subtitle)}</div>'
+        f'{bar}'
+        f'<div class="vbx-boot-steps">{rows}</div>'
+        f'</div>'
+    )
+
+
+def guide_strip(items: Sequence[tuple]) -> str:
+    """Compact 3-step visual guide: (kicker, description)."""
+    pills = "".join(f'<div class="vbx-guide-pill"><b>{esc(k)}</b><span>{esc(v)}</span></div>' for k, v in items)
+    return f'<div class="vbx-guide-row">{pills}</div>'

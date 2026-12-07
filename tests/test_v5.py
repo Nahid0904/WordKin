@@ -114,6 +114,14 @@ class TestOOVAndSilentOffline(unittest.TestCase):
         self.assertIn("Tone, emotion & emphasis", titles)
         self.assertEqual(audio.explain_difference(sr, 1, word="hello"), [])
 
+    def test_loading_screen_and_guide_strip(self):
+        html = ui.loading_screen(0.5, "Opening index...", [("done", "CMU"), ("active", "Wiktionary")])
+        self.assertIn("50%", html)
+        self.assertIn("Opening index...", html)
+        self.assertIn("Wiktionary", html)
+        g = ui.guide_strip([("Step 1", "Start")])
+        self.assertIn("Step 1", g)
+
 
 if __name__ == "__main__":
     unittest.main()

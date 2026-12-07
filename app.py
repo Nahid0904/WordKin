@@ -27,6 +27,16 @@ def md(html: str) -> None:
     st.markdown(html, unsafe_allow_html=True)
 
 
+def _slot_md(slot, html: str) -> None:
+    if slot is not None:
+        slot.markdown(html, unsafe_allow_html=True)
+
+
+def _slot_clear(slot) -> None:
+    if slot is not None:
+        slot.empty()
+
+
 # ---------- cached resources ----------
 @st.cache_resource
 def get_lexicon():
@@ -101,10 +111,43 @@ def clean_ending(raw: str):
     return a if a.isalpha() and len(a) <= 12 else None
 
 
-lex = get_lexicon()
-wikt = get_wikt()
-morphy = get_morphy()
-celex = get_celex()
+if not st.session_state.get("_booted"):
+    _boot_slot = st.empty()
+    _slot_md(_boot_slot, ui.loading_screen(0.10, "Loading pronouncing dictionary...", [
+        ("active", "CMU Pronouncing Dictionary"),
+        ("pending", "Wiktionary meanings & origins"),
+        ("pending", "MorphyNet word families"),
+        ("pending", "Pronunciation & syllable predictor"),
+    ]))
+    lex = get_lexicon()
+    _slot_md(_boot_slot, ui.loading_screen(0.38, "Opening Wiktionary index...", [
+        ("done", f"CMU Pronouncing Dictionary ({len(lex):,} words)"),
+        ("active", "Wiktionary meanings & origins"),
+        ("pending", "MorphyNet word families"),
+        ("pending", "Pronunciation & syllable predictor"),
+    ]))
+    wikt = get_wikt()
+    _slot_md(_boot_slot, ui.loading_screen(0.68, "Loading MorphyNet word families...", [
+        ("done", f"CMU Pronouncing Dictionary ({len(lex):,} words)"),
+        ("done", "Wiktionary meanings & origins" if wikt else "Wiktionary index (optional)"),
+        ("active", "MorphyNet word families"),
+        ("pending", "Pronunciation & syllable predictor"),
+    ]))
+    morphy = get_morphy()
+    celex = get_celex()
+    _slot_md(_boot_slot, ui.loading_screen(0.92, "Preparing workspace...", [
+        ("done", f"CMU Pronouncing Dictionary ({len(lex):,} words)"),
+        ("done", "Wiktionary meanings & origins" if wikt else "Wiktionary index (optional)"),
+        ("done", "MorphyNet word families" if morphy else "MorphyNet word families (optional)"),
+        ("active", "Pronunciation & syllable predictor"),
+    ]))
+    st.session_state["_booted"] = True
+    _slot_clear(_boot_slot)
+else:
+    lex = get_lexicon()
+    wikt = get_wikt()
+    morphy = get_morphy()
+    celex = get_celex()
 HOME_DEMOS = [
     ("illustrate", "ive"),
     ("predict", "able"),
@@ -324,6 +367,11 @@ def tab_home():
     ]))
 
     st.divider()
+    md(ui.guide_strip([
+        ("Step 1 · Starting word", "Begin with any base word, like illustrate or predict."),
+        ("Step 2 · Family votes", "Related words pull the new word's stress toward their own beat."),
+        ("Step 3 · Winning syllable", "See the exact syllable chunk that wins and why."),
+    ]))
     md(ui.headline("Interactive Demo: Five Words, Five Different Stress Winners",
                    "Select any of the five examples below to see how different word families pull stress to syllables 1, 2, 3, 4, or 5."))
 
@@ -449,6 +497,16 @@ def tab_lookup():
         if rel:
             md(ui.family_hub_svg(word, rel))
             st.caption("Related words: " + ", ".join(rel))
+            _jkey = f"jump_{word}"
+            st.selectbox(
+                "Jump to a related word",
+                ["— stay on " + word + " —"] + rel,
+                key=_jkey,
+                on_change=lambda k=_jkey: (
+                    _sync_from_word(st.session_state.get(k, ""), "all")
+                    if not str(st.session_state.get(k, "")).startswith("—") else None
+                ),
+            )
         else:
             md(ui.note("info", "Standalone word", "No close relatives were found in the dictionary."))
 
@@ -688,7 +746,12 @@ def tab_family():
 def tab_compare():
     st.session_state.setdefault("cmp_end", "able")
     md(ui.headline("Which Pronunciation Theory Fits Best?",
-                   "Tests four theories on real dictionary words where relatives disagree about stress."))
+                   "Tests four simple theories on real dictionary words where a word's relatives disagree about stress."))
+    md(ui.guide_strip([
+        ("Voting Bases", "All family relatives vote, led by the starting word."),
+        ("Local base only", "Only the starting word itself votes."),
+        ("Markedness / Copy base", "Pure rhythm preference vs. always copying the base."),
+    ]))
     c1, c2 = st.columns([1, 1])
     affix = clean_ending(c1.text_input("Ending to test", key="cmp_end", on_change=_on_compare_change,
                                        help="For example able, ive, ion, ity."))
@@ -705,41 +768,36 @@ def tab_compare():
             md(ui.note("info", "Ready to run", "Click Run comparison to visualize how each theory performs."))
             return
         pbar = st.empty()
-        pbar.markdown(ui.progress_bar(0.02, f"Scanning dictionary for -{affix}...", "Preparing lexicon"),
-                      unsafe_allow_html=True)
+        _slot_md(pbar, ui.progress_bar(0.02, f"Scanning dictionary for -{affix}...", "Preparing lexicon"))
         rows = discovery.scan_affix(
             lex, affix, FEATURE,
             wikt=wikt if use_wikt_scan else None,
             morphy=morphy if use_wikt_scan else None,
             celex=celex if use_wikt_scan else None,
-            progress=lambda f, msg: pbar.markdown(
-                ui.progress_bar(0.02 + 0.43 * f, f"Scanning -{affix}", msg), unsafe_allow_html=True
+            progress=lambda f, msg: _slot_md(
+                pbar, ui.progress_bar(0.02 + 0.43 * f, f"Scanning -{affix}", msg)
             ),
         )
-        pbar.markdown(ui.progress_bar(0.46, "Preparing word families...", f"Found {len(rows)} words ending in -{affix}"),
-                      unsafe_allow_html=True)
+        _slot_md(pbar, ui.progress_bar(0.46, "Preparing word families...", f"Found {len(rows)} words ending in -{affix}"))
         cases = compare.rows_to_cases(rows, drop_ambiguous=drop_amb, zipf_fn=freq.zipf if use_freq else None)
         total = len(cases)
         if total > max_cases:
             cases = random.Random(0).sample(cases, max_cases)
         res = (compare.compare_all(
             cases, FEATURE, use_freq=use_freq,
-            progress=lambda f, msg: pbar.markdown(
-                ui.progress_bar(0.48 + 0.44 * f, f"Evaluating models on {len(cases)} cases", msg),
-                unsafe_allow_html=True,
+            progress=lambda f, msg: _slot_md(
+                pbar, ui.progress_bar(0.48 + 0.44 * f, f"Evaluating models on {len(cases)} cases", msg)
             ),
         ) if cases else None)
         influence, fitted = None, {}
         if res:
-            pbar.markdown(ui.progress_bar(0.94, "Computing family influence...", "Analyzing Shapley shares"),
-                          unsafe_allow_html=True)
+            _slot_md(pbar, ui.progress_bar(0.94, "Computing family influence...", "Analyzing Shapley shares"))
             fitted = compare.params_from_rows(res["rows"])
             v = fitted.get("voting")
             if v is not None:
                 influence = pivot.aggregate_influence(cases, FEATURE, v)
-        pbar.markdown(ui.progress_bar(1.0, "Comparison complete", f"Tested {len(cases)} disagreement cases"),
-                      unsafe_allow_html=True)
-        pbar.empty()
+        _slot_md(pbar, ui.progress_bar(1.0, "Comparison complete", f"Tested {len(cases)} disagreement cases"))
+        _slot_clear(pbar)
         cmp_store[cmp_key] = {
             "summary": discovery.summarize(rows, drop_amb), "total_cases": total,
             "used_cases": len(cases), "results": res, "influence": influence, "cases": cases, "fitted": fitted,
@@ -768,13 +826,18 @@ def tab_compare():
     plot_df = df.dropna(subset=["cv_accuracy"]).copy()
     if len(plot_df):
         plot_df["Accuracy (%)"] = (plot_df["cv_accuracy"] * 100).round(1)
-        ch = (alt.Chart(plot_df)
-              .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#14A39B")
-              .encode(y=alt.Y("model:N", sort="-x", title=""),
-                      x=alt.X("Accuracy (%):Q", scale=alt.Scale(domain=[0, 100]), title="Accuracy on unseen families (%)"),
-                      tooltip=["model", "Accuracy (%)", "n"])
-              .properties(height=220))
-        st.altair_chart(ch, use_container_width=True)
+        plot_df["Low (%)"] = (plot_df["cv_ci_low"].fillna(plot_df["cv_accuracy"]) * 100).round(1)
+        plot_df["High (%)"] = (plot_df["cv_ci_high"].fillna(plot_df["cv_accuracy"]) * 100).round(1)
+        bars = (alt.Chart(plot_df)
+                .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#14A39B")
+                .encode(y=alt.Y("model:N", sort="-x", title=""),
+                        x=alt.X("Accuracy (%):Q", scale=alt.Scale(domain=[0, 100]), title="Accuracy on unseen families (%)"),
+                        tooltip=["model", "Accuracy (%)", "Low (%)", "High (%)", "n"]))
+        whiskers = (alt.Chart(plot_df)
+                    .mark_rule(strokeWidth=2.5, color="#F0A202")
+                    .encode(y=alt.Y("model:N", sort="-x"),
+                            x="Low (%):Q", x2="High (%):Q"))
+        st.altair_chart((bars + whiskers).properties(height=220), use_container_width=True)
 
     inf = out["influence"]
     if inf and inf["cases"]:
@@ -846,9 +909,8 @@ def tab_discover():
                 wikt=wikt if use_wikt_scan else None,
                 morphy=morphy if use_wikt_scan else None,
                 celex=celex if use_wikt_scan else None,
-                progress=lambda f, msg, idx=i, end=e: pbar.markdown(
-                    ui.progress_bar((idx + f) / n_end, f"Scanning -{end} ({idx + 1}/{n_end})", msg),
-                    unsafe_allow_html=True,
+                progress=lambda f, msg, idx=i, end=e: _slot_md(
+                    pbar, ui.progress_bar((idx + f) / n_end, f"Scanning -{end} ({idx + 1}/{n_end})", msg)
                 ),
             )
             s_ = discovery.summarize(rows, drop_amb)
@@ -862,12 +924,19 @@ def tab_discover():
                           "Result": {"local": "copies base", "remote": "copies relative",
                                      "neither": "neither", "uninformative": "relatives agree"}[r.outcome],
                           "Unreliable": r.ambiguous} for r in rows]
-        pbar.markdown(ui.progress_bar(1.0, "Scan complete", f"Scanned {len(targets)} endings"), unsafe_allow_html=True)
-        pbar.empty()
+        _slot_md(pbar, ui.progress_bar(1.0, "Scan complete", f"Scanned {len(targets)} endings"))
+        _slot_clear(pbar)
         disc_store[disc_key] = (summary, all_rows)
     summary, all_rows = disc_store[disc_key]
 
     sum_df = pd.DataFrame(summary)
+    if len(sum_df):
+        md(ui.kpi_row([
+            (f"{len(sum_df)}", "Endings scanned"),
+            (f"{int(sum_df['Words'].sum()):,}", "Total words checked"),
+            (f"{int(sum_df['Disagreements'].sum()):,}", "Disagreement cases"),
+            (f"{int(sum_df['Copies relative'].sum()):,}", "Copied a relative"),
+        ]))
     if len(sum_df) and sum_df["Disagreements"].sum() > 0:
         melt = sum_df.melt(id_vars=["Ending"], value_vars=["Copies base", "Copies relative", "Other"],
                            var_name="Outcome", value_name="Case count")
@@ -932,19 +1001,17 @@ def tab_audio():
         raw_bytes = src.getvalue()
         h = hashlib.sha1(raw_bytes).hexdigest()
         if st.session_state.get("_last_audio_hash") != h:
-            speech_pbar.markdown(ui.progress_bar(0.35, "Listening to your audio...", "Recognizing spoken word"),
-                                 unsafe_allow_html=True)
+            _slot_md(speech_pbar, ui.progress_bar(0.35, "Listening to your audio...", "Recognizing spoken word"))
             heard = cached_transcribe(h, raw_bytes)
             st.session_state["_last_audio_hash"] = h
             st.session_state["_last_heard"] = heard
             if heard:
                 st.session_state["_pending_sync_word"] = heard
-                speech_pbar.markdown(ui.progress_bar(1.0, f"Recognized \"{heard}\"", "Updating all tabs..."),
-                                     unsafe_allow_html=True)
+                _slot_md(speech_pbar, ui.progress_bar(1.0, f"Recognized \"{heard}\"", "Updating all tabs..."))
                 st.rerun()
         else:
             heard = st.session_state.get("_last_heard")
-    speech_pbar.empty()
+    _slot_clear(speech_pbar)
 
     typed_word = st.text_input(
         "Target word (auto-synced across tabs, or auto-detected from your voice)",
@@ -994,18 +1061,16 @@ def tab_audio():
         return
 
     audio_pbar = st.empty()
-    audio_pbar.markdown(ui.progress_bar(0.33, "Reading audio waveform...", "Decoding PCM samples"),
-                        unsafe_allow_html=True)
+    _slot_md(audio_pbar, ui.progress_bar(0.33, "Reading audio waveform...", "Decoding PCM samples"))
     x, sr = audio.read_wav_bytes(raw_bytes)
     if n_syl < 2:
-        audio_pbar.empty()
+        _slot_clear(audio_pbar)
         md(ui.note("info", f"'{label}' has 1 syllable", "Stress comparison applies to words with 2 or more syllables."))
         return
 
-    audio_pbar.markdown(ui.progress_bar(0.70, f"Measuring {n_syl} syllables...", "Computing loudness, duration, and pitch"),
-                        unsafe_allow_html=True)
+    _slot_md(audio_pbar, ui.progress_bar(0.70, f"Measuring {n_syl} syllables...", "Computing loudness, duration, and pitch"))
     res = audio.detect_stress(x, sr, n_syl)
-    audio_pbar.empty()
+    _slot_clear(audio_pbar)
     for w in res.warnings:
         md(ui.note("warn", w))
     if res.position is None:
